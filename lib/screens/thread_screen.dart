@@ -34,7 +34,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final s = context.read<AppState>();
     final text = _c.text;
     if (text.trim().isEmpty) return;
-    if (s.user!.role == Role.manager) {
+    if (s.isManagerRole) {
       s.sendManagerReply(widget.customerId, text);
     } else {
       final err = s.sendCustomerMessage(text);
@@ -55,7 +55,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final isManager = s.user!.role == Role.manager;
+    final isManager = s.isManagerRole;
     final msgs = s.thread(widget.customerId);
     return Scaffold(
       appBar: AppBar(title: Text(widget.title ?? (isManager ? 'Customer' : 'Message manager'))),

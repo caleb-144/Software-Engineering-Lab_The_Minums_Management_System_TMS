@@ -2,62 +2,94 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---- Who is who -------------------------------------------------------------------
+    //  ceo      = Petrus: sees and manages ALL branches
+    //  manager  = runs ONE branch (users/{uid}.branchId)
+    //  staff    = works at ONE branch
     function signedIn() { return request.auth != null; }
     function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isCeo() { return signedIn() && me().role == 'ceo' && me().status == 'approved'; }
     function isManager() { return signedIn() && me().role == 'manager' && me().status == 'approved'; }
     function isStaff() { return signedIn() && me().role == 'staff' && me().status == 'approved'; }
-    function isCrew() { return isManager() || isStaff(); }
+    // staff or manager of THIS branch
+    function inBranch(b) { return (isManager() || isStaff()) && me().branchId == b; }
+    function isCrewOf(b) { return isCeo() || inBranch(b); }
+    function managesBranch(b) { return isCeo() || (isManager() && me().branchId == b); }
     function onlyKeys(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
 
-    // ---- Profiles: read your own; the manager reads all (staff list, approvals).
+    // ---- Profiles ---------------------------------------------------------------------
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isManager());
+      allow read: if signedIn() && (request.auth.uid == uid || isCeo()
+                     || (isManager() && resource.data.branchId == me().branchId));
       // Sign-up: create only YOUR profile, as customer (approved) or staff (pending).
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.role in ['customer', 'staff']
         && request.resource.data.status == (request.resource.data.role == 'staff' ? 'pending' : 'approved');
-      allow update: if isManager()
-        // you may edit your own profile details, nothing else (not role or status)
+      allow update: if isCeo()
+        // a branch manager approves / rejects the staff of their own branch
+        || (isManager() && resource.data.branchId == me().branchId && onlyKeys(['status']))
+        // you may edit your own profile details, nothing else (not role, branch or status)
         || (signedIn() && request.auth.uid == uid
             && onlyKeys(['name', 'phone', 'birthday', 'birthdayPublic', 'avatar']));
       allow delete: if false;
     }
 
-    // ---- Menu + stock: everyone (even guests) can read.
+    // ---- Branches: everyone can read (the outlet picker); only the CEO edits.
+    match /branches/{id} {
+      allow read: if true;
+      allow write: if isCeo();
+    }
+
+    // ---- Menu (shared by all branches): everyone reads; only the CEO edits items and prices.
     match /menu/{id} {
       allow read: if true;
-      allow create, delete: if isManager();
-      allow update: if isManager()
-        // staff: restock / stock out / sold-out switch
-        || (isCrew() && onlyKeys(['stock', 'available', 'sold']) && request.resource.data.stock >= 0)
-        // customers: only the stock + sold counters, as part of placing or cancelling an order
+      allow write: if isCeo();
+    }
+
+    // ---- Stock per branch: stock/{branchId}_{itemId}. Everyone reads (customers see "only 3 left").
+    match /stock/{sid} {
+      allow read: if true;
+      allow create: if isCeo() || isCrewOf(request.resource.data.branchId)
+        // a customer's order may create the counter for an item that has none yet
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['branchId', 'itemId', 'stock', 'sold', 'off'])
+            && sid == request.resource.data.branchId + '_' + request.resource.data.itemId
+            && request.resource.data.stock >= 0 && request.resource.data.stock <= 1000);
+      allow update: if isCeo()
+        // staff and managers of that branch: restock, stock out, switch an item off
+        || (isCrewOf(resource.data.branchId) && onlyKeys(['stock', 'sold', 'off'])
+            && request.resource.data.stock >= 0)
+        // customers: only the counters, as part of placing or cancelling an order
         || (signedIn() && onlyKeys(['stock', 'sold'])
             && request.resource.data.stock >= 0
             && request.resource.data.stock <= resource.data.stock + 20);
+      allow delete: if isCeo();
     }
 
-    // ---- Stock history: staff and manager read; anyone signed in logs a movement.
+    // ---- Stock history of a branch.
     match /stockTxns/{id} {
-      allow read: if isCrew();
+      allow read: if isCeo() || isCrewOf(resource.data.branchId);
       allow create: if signedIn();
       allow update, delete: if false;
     }
 
-    // ---- Orders: customers see their own; staff and manager see all.
+    // ---- Orders: customers see their own; a branch's crew sees that branch; the CEO sees all.
     match /orders/{id} {
-      allow read: if isCrew() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow read: if isCeo() || isCrewOf(resource.data.branchId)
+        || (signedIn() && resource.data.customerId == request.auth.uid);
       allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
-        && request.resource.data.status == 'pending' && request.resource.data.paid == false;
-      allow update: if isCrew()
+        && request.resource.data.status == 'pending' && request.resource.data.paid == false
+        && request.resource.data.branchId is string && request.resource.data.branchId != '';
+      allow update: if isCeo() || isCrewOf(resource.data.branchId)
         || (signedIn() && resource.data.customerId == request.auth.uid
             && resource.data.status == 'pending'
             && onlyKeys(['status']) && request.resource.data.status == 'cancelled');
       allow delete: if false;
     }
 
-    // ---- Order number counter.
+    // ---- Order number counter (shared by all branches).
     match /meta/counters {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.orderSeq == 1001;
@@ -72,24 +104,26 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ---- Messages between a customer and the manager.
+    // ---- Messages between a customer and the manager of the branch they ordered from.
     match /messages/{id} {
-      allow read: if isManager() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow read: if isCeo() || (isManager() && resource.data.branchId == me().branchId)
+                   || (signedIn() && resource.data.customerId == request.auth.uid);
       allow create: if (signedIn() && request.resource.data.customerId == request.auth.uid
                         && request.resource.data.fromManager == false)
-                    || isManager();
+                    || isCeo() || isManager();
       allow update, delete: if false;
     }
 
-    // ---- Campus events: public to read, manager edits.
+    // ---- Campus events: public to read, the CEO edits.
     match /events/{id} {
       allow read: if true;
-      allow write: if isManager();
+      allow write: if isCeo();
     }
 
-    // ---- Check-ins: staff write their own; the manager reads everything.
+    // ---- Check-ins: staff write their own; managers read their branch; the CEO reads all.
     match /attendance/{id} {
-      allow read: if isManager() || (isStaff() && resource.data.staffId == request.auth.uid);
+      allow read: if isCeo() || (isManager() && resource.data.branchId == me().branchId)
+                   || (isStaff() && resource.data.staffId == request.auth.uid);
       allow create: if isStaff() && request.resource.data.staffId == request.auth.uid;
       allow update: if isStaff() && resource.data.staffId == request.auth.uid
         && request.resource.data.staffId == resource.data.staffId;

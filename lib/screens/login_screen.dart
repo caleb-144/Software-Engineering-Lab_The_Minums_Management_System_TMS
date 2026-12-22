@@ -32,6 +32,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool _signUp = false, _staff = false, _hide = true, _busy = false;
+  String _branch = '';
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _email = TextEditingController();
@@ -62,10 +63,11 @@ class _LoginScreenState extends State<LoginScreen> {
           email: _email.text,
           phone: _phone.text,
           password: _password.text,
-          asStaff: _staff);
+          asStaff: _staff,
+          staffBranchId: _branch);
       err = r.error;
       if (err == null && r.pendingApproval) {
-        info = 'Request sent! You can log in once Petrus approves your account.';
+        info = 'Request sent! You can log in once your branch manager approves your account.';
       }
     } else {
       err = await s.login(_email.text, _password.text);
@@ -189,10 +191,24 @@ class _LoginScreenState extends State<LoginScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text("I work at THE MINUM'S (staff)",
                         style: TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: const Text('Petrus must approve your request before you can log in.'),
+                    subtitle: const Text(
+                        'Your branch manager (or Petrus) must approve your request before you can log in.'),
                     value: _staff,
                     onChanged: (v) => setState(() => _staff = v),
                   ),
+                  if (_staff)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _branch.isEmpty ? null : _branch,
+                        decoration: const InputDecoration(labelText: 'Branch you work at'),
+                        items: [
+                          for (final b in context.read<AppState>().activeBranches)
+                            DropdownMenuItem(value: b.id, child: Text(b.name)),
+                        ],
+                        onChanged: (v) => setState(() => _branch = v ?? ''),
+                      ),
+                    ),
                 ],
                 if (_info != null)
                   _message(Icons.check_circle_outline, _info!, Brand.success, Brand.successSoft),

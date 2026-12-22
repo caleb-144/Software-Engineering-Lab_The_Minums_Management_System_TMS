@@ -9,14 +9,22 @@ import '../widgets/common.dart';
 import 'account_screens.dart';
 import 'customer/orders_tab.dart';
 import 'login_screen.dart';
+import 'customer/outlet_picker_screen.dart';
+import 'manager/branches_screen.dart';
 import 'manager/events_screen.dart';
+import 'manager/table_qr_screen.dart';
 import 'thread_screen.dart';
 
 class AccountPage extends StatelessWidget {
   const AccountPage({super.key});
 
   String _roleLabel(Role r) =>
-      r == Role.customer ? 'Customer' : (r == Role.staff ? 'Staff' : 'Manager');
+      switch (r) {
+        Role.customer => 'Customer',
+        Role.staff => 'Staff',
+        Role.manager => 'Branch manager',
+        Role.ceo => 'CEO',
+      };
 
   void _go(BuildContext context, Widget page) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => page));
@@ -126,19 +134,38 @@ class AccountPage extends StatelessWidget {
                 label: 'Orders',
                 onTap: () => _go(context, const OrdersTab())),
             _Row(
+                icon: Icons.storefront_outlined,
+                label: 'Choose outlet / Dine-in table',
+                onTap: () => _go(context, const OutletPickerScreen())),
+            _Row(
               icon: Icons.support_agent_outlined,
               label: 'Message the manager',
               onTap: () => _go(context, ThreadScreen(customerId: u.id)),
             ),
             const SizedBox(height: 20),
           ],
-          if (u.role == Role.manager) ...[
+          if (u.role == Role.manager || u.role == Role.ceo) ...[
             const _Section('Manage'),
             _Row(
               icon: Icons.event_outlined,
               label: 'Campus events',
               onTap: () => _go(context, const EventsScreen()),
             ),
+            if (u.role == Role.ceo)
+              _Row(
+                icon: Icons.store_mall_directory_outlined,
+                label: 'Manage branches',
+                onTap: () => _go(context, const BranchesScreen()),
+              ),
+            Builder(builder: (ctx) {
+              final b = ctx.watch<AppState>().branch;
+              if (b == null) return const SizedBox.shrink();
+              return _Row(
+                icon: Icons.qr_code_2,
+                label: 'Table QR codes (${b.name})',
+                onTap: () => _go(context, TableQrScreen(branch: b)),
+              );
+            }),
             const SizedBox(height: 20),
           ],
           ..._helpAndGeneral(context, signedIn: u.role == Role.customer),

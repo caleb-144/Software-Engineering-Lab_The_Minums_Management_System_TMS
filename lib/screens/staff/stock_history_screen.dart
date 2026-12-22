@@ -10,7 +10,7 @@ class StockHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final txns = context.watch<AppState>().stockTxns;
+    final txns = context.watch<AppState>().branchStockTxns;
     return Scaffold(
       appBar: AppBar(title: const Text('Stock history')),
       body: txns.isEmpty

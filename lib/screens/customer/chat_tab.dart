@@ -20,13 +20,15 @@ class _Bubble {
   final String? question; // original question, used when sending to the manager
   final List<String> itemIds;
   final bool openThread;
+  final String? note;
   bool sent = false;
   _Bubble(this.text, this.mine,
       {this.escalate = false,
       this.source,
       this.question,
       this.itemIds = const [],
-      this.openThread = false});
+      this.openThread = false,
+      this.note});
 }
 
 /// FR-04 AI assistant. FR-05: unanswered questions go to the manager's inbox.
@@ -112,7 +114,11 @@ class _ChatTabState extends State<ChatTab> {
     if (!mounted) return;
     setState(() {
       _msgs.add(_Bubble(reply.text, false,
-          escalate: reply.escalate, source: reply.source, question: q, itemIds: reply.itemIds));
+          escalate: reply.escalate,
+          source: reply.source,
+          question: q,
+          itemIds: reply.itemIds,
+          note: reply.note));
       _loading = false;
       _slow = false;
     });
@@ -281,7 +287,9 @@ class _ChatTabState extends State<ChatTab> {
                         child: Text(
                           m.source == ChatSource.ai
                               ? 'AI answer (Gemini) \u00b7 based on current menu'
-                              : 'Menu assistant \u00b7 based on current menu',
+                              : (m.note == null
+                                  ? 'Menu assistant \u00b7 based on current menu'
+                                  : 'Menu assistant \u00b7 AI not used: ${m.note}'),
                           style: const TextStyle(fontSize: 10, color: Brand.grey),
                         ),
                       ),

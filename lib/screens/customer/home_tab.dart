@@ -7,6 +7,7 @@ import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/event_banner.dart';
+import '../../widgets/outlet_bar.dart';
 import '../login_screen.dart';
 import 'cart_screen.dart';
 import 'item_sheet.dart';
@@ -49,6 +50,10 @@ class HomeTab extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: OutletBar(),
+            ),
             // greeting row
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),

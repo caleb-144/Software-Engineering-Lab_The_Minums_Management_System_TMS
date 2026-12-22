@@ -23,7 +23,7 @@ const List<String> kCategories = [
 const int kStartingStock = 10;
 
 /// Shown at the bottom of the Account page.
-const String kAppVersion = '1.10.2';
+const String kAppVersion = '2.0.0';
 
 const String kServicesInfo =
     'Services: pickup and dine-in. Payment is made at the counter (cash or QR). '
@@ -254,3 +254,11 @@ List<OptionGroup> _iceCup() => [
         OptionChoice('Large', 0.70),
       ]),
     ];
+
+/// Web address used inside the table QR codes. Must match your Firebase Hosting site
+/// (Firebase console > Hosting). Default for project id the-minum-s.
+const String kWebBase = 'https://the-minum-s.web.app';
+
+/// QR code text for a table (or the whole outlet when [table] is empty).
+String tableLink(String branchId, [String table = '']) =>
+    table.isEmpty ? '$kWebBase/t/$branchId' : '$kWebBase/t/$branchId/$table';

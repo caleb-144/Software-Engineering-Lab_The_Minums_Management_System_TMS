@@ -1,4 +1,5 @@
-enum Role { customer, staff, manager }
+/// ceo = Petrus: sees and manages every branch. manager = runs ONE branch. staff = works at ONE branch.
+enum Role { customer, staff, manager, ceo }
 
 /// Staff accounts start as [pending] until the manager approves them.
 enum AccountStatus { approved, pending, rejected }
@@ -69,6 +70,7 @@ class AppUser {
   String birthday; // yyyy-MM-dd, optional
   bool birthdayPublic;
   int avatar; // index of the picked avatar, -1 = initial letter
+  String branchId; // staff / manager: the branch they work at ('' for customers and the CEO)
   AccountStatus status;
 
   AppUser({
@@ -80,6 +82,7 @@ class AppUser {
     this.birthday = '',
     this.birthdayPublic = true,
     this.avatar = -1,
+    this.branchId = '',
     this.status = AccountStatus.approved,
   });
 
@@ -92,6 +95,7 @@ class AppUser {
         'birthday': birthday,
         'birthdayPublic': birthdayPublic,
         'avatar': avatar,
+        'branchId': branchId,
         'status': status.name,
       };
 
@@ -104,7 +108,59 @@ class AppUser {
         birthday: (j['birthday'] ?? '') as String,
         birthdayPublic: (j['birthdayPublic'] ?? true) as bool,
         avatar: (j['avatar'] ?? -1) as int,
+        branchId: (j['branchId'] ?? '') as String,
         status: _enumByName(AccountStatus.values, j['status'] as String?, AccountStatus.pending),
+      );
+}
+
+/// One THE MINUM'S outlet. Menu items are shared, but every branch has its own stock,
+/// manager, staff and orders.
+class Branch {
+  final String id;
+  String name;
+  String address;
+  String phone;
+  String hours; // e.g. "8:00 AM - 10:00 PM"
+  double lat;
+  double lng;
+  int tables; // number of dine-in tables (for the table QR codes)
+  bool active; // false = hidden from customers (closed)
+
+  Branch({
+    required this.id,
+    required this.name,
+    this.address = '',
+    this.phone = '',
+    this.hours = '',
+    this.lat = 0,
+    this.lng = 0,
+    this.tables = 10,
+    this.active = true,
+  });
+
+  bool get hasLocation => lat != 0 || lng != 0;
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'address': address,
+        'phone': phone,
+        'hours': hours,
+        'lat': lat,
+        'lng': lng,
+        'tables': tables,
+        'active': active,
+      };
+
+  factory Branch.fromJson(Map<String, dynamic> j) => Branch(
+        id: j['id'] as String,
+        name: (j['name'] ?? '') as String,
+        address: (j['address'] ?? '') as String,
+        phone: (j['phone'] ?? '') as String,
+        hours: (j['hours'] ?? '') as String,
+        lat: (j['lat'] as num?)?.toDouble() ?? 0,
+        lng: (j['lng'] as num?)?.toDouble() ?? 0,
+        tables: (j['tables'] as num?)?.toInt() ?? 10,
+        active: (j['active'] ?? true) as bool,
       );
 }
 
@@ -218,7 +274,8 @@ class MenuItem {
   String image; // '' = assets/menu/<id>.jpg, or an https:// photo link
   List<OptionGroup> groups; // customisation shown on the item page (size, temperature, add-ons)
   String photo; // photo picked from the phone, stored as base64 text in Firestore ('' = none)
-  int sold; // units ordered so far (updated by the order transaction)
+  int sold; // units ordered so far at the branch in view (from stock/{branch}_{item})
+  bool branchOff = false; // switched off at the branch in view (stock/{branch}_{item}.off)
 
   /// Stock at or below this number is labelled "Low stock" (new items start at 10).
   static const int lowStockAt = 5;
@@ -240,7 +297,7 @@ class MenuItem {
 
   String get imagePath => image.isNotEmpty ? image : 'assets/menu/$id.jpg';
 
-  bool get isAvailable => available && stock > 0;
+  bool get isAvailable => available && !branchOff && stock > 0;
   bool get isLow => stock > 0 && stock <= lowStockAt;
   /// Food and extras are not drinks.
   static const _notDrinks = {'Dip & Drizzle', 'Seoul Bites', 'Additional'};
@@ -468,6 +525,9 @@ class Order {
   final String payment; // Cash at counter / QR at counter
   final String note;
   final double discount; // e.g. Air Balang 2 big cups deal
+  final String branchId;
+  final String branchName;
+  final String table; // dine-in table number ('' = none)
   OrderStatus status;
   bool paid;
   final DateTime createdAt;
@@ -483,6 +543,9 @@ class Order {
     required this.payment,
     this.note = '',
     this.discount = 0,
+    this.branchId = '',
+    this.branchName = '',
+    this.table = '',
     this.status = OrderStatus.pending,
     this.paid = false,
     required this.createdAt,
@@ -503,6 +566,9 @@ class Order {
         'payment': payment,
         'note': note,
         'discount': discount,
+        'branchId': branchId,
+        'branchName': branchName,
+        'table': table,
         'status': status.name,
         'paid': paid,
         'createdAt': createdAt.toIso8601String(),
@@ -521,6 +587,9 @@ class Order {
         payment: j['payment'],
         note: j['note'] ?? '',
         discount: (j['discount'] as num?)?.toDouble() ?? 0,
+        branchId: (j['branchId'] ?? '') as String,
+        branchName: (j['branchName'] ?? '') as String,
+        table: (j['table'] ?? '') as String,
         status: _enumByName(OrderStatus.values, j['status'], OrderStatus.pending),
         paid: j['paid'] ?? false,
         createdAt: DateTime.parse(j['createdAt']),
@@ -537,6 +606,7 @@ class StockTxn {
   final String reason;
   final String byName;
   final DateTime at;
+  final String branchId;
 
   StockTxn({
     required this.id,
@@ -547,10 +617,12 @@ class StockTxn {
     required this.reason,
     required this.byName,
     required this.at,
+    this.branchId = '',
   });
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'branchId': branchId,
         'itemId': itemId,
         'itemName': itemName,
         'isIn': isIn,
@@ -569,6 +641,7 @@ class StockTxn {
         reason: j['reason'] ?? '',
         byName: j['byName'] ?? '',
         at: DateTime.parse(j['at']),
+        branchId: (j['branchId'] ?? '') as String,
       );
 }
 
@@ -578,6 +651,7 @@ class AttendanceRecord {
   final String staffName;
   final DateTime checkIn;
   DateTime? checkOut;
+  final String branchId;
 
   AttendanceRecord({
     required this.id,
@@ -585,6 +659,7 @@ class AttendanceRecord {
     required this.staffName,
     required this.checkIn,
     this.checkOut,
+    this.branchId = '',
   });
 
   bool get isOpen => checkOut == null;
@@ -615,6 +690,7 @@ class ChatMessage {
   final bool fromManager;
   final bool viaBot; // forwarded from the AI assistant
   final DateTime at;
+  final String branchId; // the branch the customer was ordering from
 
   ChatMessage({
     required this.id,
@@ -624,6 +700,7 @@ class ChatMessage {
     required this.fromManager,
     this.viaBot = false,
     required this.at,
+    this.branchId = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -634,6 +711,7 @@ class ChatMessage {
         'fromManager': fromManager,
         'viaBot': viaBot,
         'at': at.toIso8601String(),
+        'branchId': branchId,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -644,6 +722,7 @@ class ChatMessage {
         fromManager: j['fromManager'] ?? false,
         viaBot: j['viaBot'] ?? false,
         at: DateTime.parse(j['at']),
+        branchId: (j['branchId'] ?? '') as String,
       );
 }
 
