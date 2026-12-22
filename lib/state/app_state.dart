@@ -606,37 +606,6 @@ class AppState extends ChangeNotifier {
     _fire(_db.collection('menu').doc(id).update({'available': value}));
   }
 
-  /// Brings every item that has fewer than [kDefaultStock] (10) units up to 10 and logs it in the
-  /// stock history. Returns how many items were topped up.
-  int topUpToDefault() {
-    final u = user;
-    if (u == null || u.role == Role.customer) return 0;
-    final batch = _db.batch();
-    var n = 0;
-    for (final m in menu) {
-      if (m.stock >= kDefaultStock) continue;
-      final add = kDefaultStock - m.stock;
-      batch.update(_db.collection('menu').doc(m.id), {'stock': FieldValue.increment(add)});
-      final t = StockTxn(
-        id: _newId('t'),
-        itemId: m.id,
-        itemName: m.name,
-        isIn: true,
-        qty: add,
-        reason: 'Top up to $kDefaultStock',
-        byName: u.name,
-        at: DateTime.now(),
-      );
-      batch.set(_db.collection('stockTxns').doc(t.id), t.toJson());
-      m.stock = kDefaultStock;
-      n++;
-    }
-    if (n == 0) return 0;
-    notifyListeners();
-    _fire(batch.commit());
-    return n;
-  }
-
   /// Manager: brings the database in line with THE MINUM'S 2026 menu.
   ///  * adds items that are missing (stock starts at 10),
   ///  * updates name, category, price and options of items that already exist, but KEEPS their stock,
