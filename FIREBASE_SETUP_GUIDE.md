@@ -108,8 +108,8 @@ because every customer's phone downloads the photos with the menu.
    to see just those, plus the category chips and search.
 2. Tap an item -> choose +10 / +20 / +50 (or type a number) -> Confirm. It saves to Firestore and to **Stock history**
    (clock icon) with who did it and when.
-3. Items you already had in Firestore keep their old numbers. To bring everything up to 10 in one go,
-   tap the box icon at the top right of Inventory -> **Top up**. Items below 10 are raised to 10 and logged.
+3. Items you already had in Firestore keep their old numbers. New items start at 10 (editable when you add the item).
+   There is no minimum and nothing is topped up automatically; an item is marked **Low stock** at 5 or fewer.
 4. Petrus's **Dashboard** also lists the low-stock items.
 5. In the Firebase console you can watch it live: **Firestore -> Data -> menu -> (item)** shows `stock` and `sold`;
    **stockTxns** is the history.
@@ -162,7 +162,7 @@ Without a key the chatbox still works with the offline menu matcher, so nothing 
 ### Part 1 - Create the key (free, no card)
 1. Open **aistudio.google.com/apikey** and sign in with your Google account.
 2. Click **Create API key**. If asked, choose **Create API key in new project** (a Google Cloud project is made for you).
-3. Copy the key (it starts with `AIza...`). Keep it private, like a password.
+3. Copy the key (it starts with `AIza...` or, on newer accounts, `AQ.`). Keep it private, like a password. Never put it in a public GitHub repo.
 4. Do NOT add billing to that project. The free tier needs no card; adding billing turns on paid use.
 Free tier limits (per project, checked in 2026): about 10 requests per minute and 500 per day for Gemini 3.5 Flash-Lite.
 All customers share this, so if it runs out the chatbox quietly uses the offline menu answers until the next day.
@@ -251,3 +251,12 @@ Thai Tea, Air Balang, Other Drinks, Dip & Drizzle, Seoul Bites, Additional (126 
 - **Reorder:** Home -> *Your last order* -> Reorder puts the same items and options back in the cart (sold-out items are skipped).
 - **Account:** Edit Profile, Orders, Help Centre, Feedback (goes to the manager inbox), Settings (password reset email),
   Terms & Conditions and Privacy Notice (sample text - please review with the shop owner).
+
+## If the AI assistant does not answer (v1.10.3)
+Under a fallback answer the assistant now prints why, in small grey text: "Menu assistant - AI not used: ...".
+- *no Gemini key set* -> paste the key in `lib/config/gemini_config.dart`, stop the app and run again.
+- *Gemini API 401 / ACCESS_TOKEN_TYPE_UNSUPPORTED* -> Google's newer `AQ.` keys are rejected on some accounts. Create a new key in
+  AI Studio (or in Google Cloud -> APIs & Services -> Credentials -> Create credentials -> API key, restricted to the
+  Generative Language API) and try that.
+- *Gemini API 404* -> the model name is wrong. Change `kGeminiModel`.
+- *Gemini API 429* -> free limit reached, wait a minute.
