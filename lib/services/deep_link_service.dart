@@ -8,9 +8,9 @@ import '../state/app_state.dart';
 /// Opens the right outlet + table when the app is started from a table QR code.
 ///
 /// Supported links:
-///   https://<your-site>/t/<branchId>/<table>     (the QR code, opened by Android App Links)
-///   https://<your-site>/t/<branchId>             (outlet poster, no table)
-///   minums://order?branch=<branchId>&table=<n>   (custom scheme, used by the landing page button)
+///   `https://your-site/t/BRANCH/TABLE`   (the QR code, opened by Android App Links)
+///   `https://your-site/t/BRANCH`         (outlet poster, no table)
+///   `minums://order?branch=BRANCH&table=N`   (custom scheme, used by the landing page button)
 class DeepLinkService {
   static StreamSubscription<Uri>? _sub;
 

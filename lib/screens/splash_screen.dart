@@ -52,13 +52,8 @@ class _SplashGateState extends State<SplashGate> {
   }
 }
 
-const _messages = [
-  'Loading deals and more…',
-  'Pouring something fresh…',
-  'Finding your nearest outlet…',
-  'Almost ready…',
-];
-
+/// Cup-filling loader: a cup that fills up with a rippling drink, bubbles rising, in THE MINUM'S
+/// black / grey / white. Also usable on its own (see [CupLoader]) as a loading indicator.
 class _LoadingScreen extends StatefulWidget {
   final bool done;
   const _LoadingScreen({super.key, required this.done});
@@ -67,28 +62,13 @@ class _LoadingScreen extends StatefulWidget {
   State<_LoadingScreen> createState() => _LoadingScreenState();
 }
 
-class _LoadingScreenState extends State<_LoadingScreen> with TickerProviderStateMixin {
-  // one loop = the items hop onto the tray one after another
-  late final AnimationController _loop =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
-  late final AnimationController _progress =
+class _LoadingScreenState extends State<_LoadingScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _fill =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 2600))..forward();
-  int _msg = 0;
-  Timer? _msgTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _msgTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) {
-      if (mounted) setState(() => _msg = (_msg + 1) % _messages.length);
-    });
-  }
 
   @override
   void dispose() {
-    _msgTimer?.cancel();
-    _loop.dispose();
-    _progress.dispose();
+    _fill.dispose();
     super.dispose();
   }
 
@@ -102,55 +82,13 @@ class _LoadingScreenState extends State<_LoadingScreen> with TickerProviderState
             const SizedBox(height: 28),
             const Logo(height: 44),
             const Spacer(),
-            SizedBox(
-              height: 230,
-              width: 300,
-              child: AnimatedBuilder(
-                animation: _loop,
-                builder: (_, __) => CustomPaint(painter: _TrayPainter(_loop.value)),
-              ),
-            ),
-            const SizedBox(height: 26),
-            // message bubble
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
-              child: Container(
-                key: ValueKey(_msg),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Brand.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: Brand.line),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x14000000), blurRadius: 10, offset: Offset(0, 4))
-                  ],
-                ),
-                child: Text(_messages[_msg],
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-              ),
-            ),
-            const SizedBox(height: 22),
-            // progress bar
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 56),
-              child: AnimatedBuilder(
-                animation: _progress,
-                builder: (_, __) {
-                  // eases towards 92%, and jumps to 100% as soon as the app is ready
-                  final v = widget.done
-                      ? 1.0
-                      : Curves.easeOut.transform(_progress.value) * 0.92;
-                  return ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: v,
-                      minHeight: 10,
-                      color: Brand.primary,
-                      backgroundColor: Brand.line,
-                    ),
-                  );
-                },
-              ),
+            AnimatedBuilder(
+              animation: _fill,
+              builder: (_, __) {
+                // fills to ~90% while loading, and to the brim as soon as the app is ready
+                final level = widget.done ? 1.0 : Curves.easeOut.transform(_fill.value) * 0.9;
+                return CupLoader(level: level, size: 170);
+              },
             ),
             const Spacer(flex: 2),
             const Text('Fresh  -  Sweet  -  Flavourful',
@@ -167,113 +105,120 @@ class _LoadingScreenState extends State<_LoadingScreen> with TickerProviderState
   }
 }
 
-/// Draws a serving tray with a cup, a snack box and a dip cup that hop in one after another.
-class _TrayPainter extends CustomPainter {
-  final double t; // 0..1 loop
-  _TrayPainter(this.t);
+/// A cup that fills with a drink. [level] 0..1 is how full it is; the surface ripples and bubbles
+/// rise by themselves. Put it anywhere a spinner would go.
+class CupLoader extends StatefulWidget {
+  final double level;
+  final double size; // cup width
+  const CupLoader({super.key, required this.level, this.size = 120});
 
-  // hop height of item [i]: each item bounces during its own third of the loop
-  double _hop(int i) {
-    final local = ((t - i * 0.18) % 1.0);
-    if (local > 0.35) return 0;
-    return math.sin(local / 0.35 * math.pi) * 18;
+  @override
+  State<CupLoader> createState() => _CupLoaderState();
+}
+
+class _CupLoaderState extends State<CupLoader> with SingleTickerProviderStateMixin {
+  late final AnimationController _t =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+
+  @override
+  void dispose() {
+    _t.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.size,
+      height: widget.size * 1.55,
+      child: AnimatedBuilder(
+        animation: _t,
+        builder: (_, __) => CustomPaint(painter: _CupPainter(widget.level, _t.value)),
+      ),
+    );
+  }
+}
+
+class _CupPainter extends CustomPainter {
+  final double level; // 0..1
+  final double t; // 0..1 loop
+  _CupPainter(this.level, this.t);
 
   @override
   void paint(Canvas c, Size size) {
     final w = size.width, h = size.height;
-    final dark = Paint()..color = const Color(0xFF1B1B1B);
-    final mid = Paint()..color = const Color(0xFF6E6E6E);
-    final light = Paint()..color = const Color(0xFFD9D9D9);
-    final white = Paint()..color = Brand.white;
+    const ink = Color(0xFF151515);
     final stroke = Paint()
-      ..color = const Color(0xFF1B1B1B)
+      ..color = ink
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = w * 0.035
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round;
 
-    // shadow
-    c.drawOval(Rect.fromLTWH(w * 0.08, h * 0.86, w * 0.84, h * 0.1),
-        Paint()..color = const Color(0x22000000));
-
-    // tray (trapezoid, in perspective)
-    final tray = Path()
-      ..moveTo(w * 0.12, h * 0.58)
-      ..lineTo(w * 0.88, h * 0.58)
-      ..lineTo(w * 0.97, h * 0.84)
-      ..lineTo(w * 0.03, h * 0.84)
+    // cup body: wide at the top, narrower at the bottom
+    final top = h * 0.2, bottom = h * 0.96;
+    final topL = w * 0.1, topR = w * 0.9, botL = w * 0.22, botR = w * 0.78;
+    final body = Path()
+      ..moveTo(topL, top)
+      ..lineTo(topR, top)
+      ..lineTo(botR, bottom)
+      ..lineTo(botL, bottom)
       ..close();
-    c.drawPath(tray, mid);
-    c.drawPath(
-        Path()
-          ..moveTo(w * 0.17, h * 0.62)
-          ..lineTo(w * 0.83, h * 0.62)
-          ..lineTo(w * 0.9, h * 0.8)
-          ..lineTo(w * 0.1, h * 0.8)
-          ..close(),
-        light);
-    c.drawPath(tray, stroke);
 
-    // --- cup with lid and straw (left)
-    c.save();
-    c.translate(w * 0.27, h * 0.66 - _hop(0));
-    final cup = Path()
-      ..moveTo(-28, -88)
-      ..lineTo(28, -88)
-      ..lineTo(20, 0)
-      ..lineTo(-20, 0)
-      ..close();
-    c.drawPath(cup, white);
-    c.drawPath(
-        Path()
-          ..moveTo(-25, -58)
-          ..lineTo(25, -58)
-          ..lineTo(22, -32)
-          ..lineTo(-22, -32)
-          ..close(),
-        dark); // label band
-    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-32, -100, 32, -86), const Radius.circular(6)), dark);
-    c.drawLine(const Offset(8, -100), const Offset(20, -128), stroke..strokeWidth = 5);
-    stroke.strokeWidth = 3;
-    c.drawPath(cup, stroke);
-    c.restore();
+    // empty cup
+    c.drawPath(body, Paint()..color = Brand.white);
 
-    // --- snack box (middle) with bites sticking out
+    // drink, clipped to the cup
     c.save();
-    c.translate(w * 0.54, h * 0.68 - _hop(1));
-    for (var i = 0; i < 5; i++) {
-      c.drawRRect(
-          RRect.fromRectAndRadius(Rect.fromLTWH(-24 + i * 10.0, -78 - (i.isEven ? 6 : 0), 9, 40),
-              const Radius.circular(3)),
-          mid);
+    c.clipPath(body);
+    final cupH = bottom - top;
+    final surface = bottom - cupH * level.clamp(0.0, 1.0);
+    final amp = w * 0.025 * (level >= 1 ? 0.4 : 1);
+    final wave = Path()..moveTo(0, h);
+    for (double x = 0; x <= w; x += 4) {
+      wave.lineTo(x, surface + math.sin((x / w * 2 * math.pi) + t * 2 * math.pi) * amp);
     }
-    final box = Path()
-      ..moveTo(-32, -52)
-      ..lineTo(32, -52)
-      ..lineTo(24, 0)
-      ..lineTo(-24, 0)
+    wave
+      ..lineTo(w, h)
       ..close();
-    c.drawPath(box, dark);
-    c.drawCircle(const Offset(0, -26), 9, white);
-    c.drawPath(box, stroke);
+    c.drawPath(
+        wave,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF5A5A5A), Color(0xFF151515)],
+          ).createShader(Rect.fromLTWH(0, top, w, cupH)));
+    // lighter second wave for depth
+    final wave2 = Path()..moveTo(0, h);
+    for (double x = 0; x <= w; x += 4) {
+      wave2.lineTo(x, surface + 3 + math.sin((x / w * 2 * math.pi) - t * 2 * math.pi + 1.4) * amp);
+    }
+    wave2
+      ..lineTo(w, h)
+      ..close();
+    c.drawPath(wave2, Paint()..color = const Color(0x33FFFFFF));
+    // bubbles rising inside the drink
+    for (var i = 0; i < 4; i++) {
+      final p = (t + i * 0.25) % 1.0;
+      final bx = w * (0.34 + 0.11 * i) + math.sin(p * 6 + i) * 3;
+      final by = bottom - (bottom - surface) * p;
+      if (by > surface + 4) {
+        c.drawCircle(Offset(bx, by), w * (0.016 + 0.006 * (i % 2)), Paint()..color = const Color(0x55FFFFFF));
+      }
+    }
     c.restore();
 
-    // --- dip cup (right)
-    c.save();
-    c.translate(w * 0.8, h * 0.7 - _hop(2));
-    final dip = Path()
-      ..moveTo(-20, -38)
-      ..lineTo(20, -38)
-      ..lineTo(15, 0)
-      ..lineTo(-15, 0)
-      ..close();
-    c.drawPath(dip, white);
-    c.drawOval(const Rect.fromLTRB(-20, -44, 20, -32), mid);
-    c.drawPath(dip, stroke);
-    c.restore();
+    // lid and straw
+    c.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTRB(w * 0.05, top - h * 0.07, w * 0.95, top), Radius.circular(w * 0.04)),
+        Paint()..color = ink);
+    c.drawLine(Offset(w * 0.6, top - h * 0.07), Offset(w * 0.72, h * 0.02), stroke..strokeWidth = w * 0.06);
+    stroke.strokeWidth = w * 0.035;
+    c.drawPath(body, stroke);
   }
 
   @override
-  bool shouldRepaint(_TrayPainter old) => old.t != t;
+  bool shouldRepaint(_CupPainter old) => old.level != level || old.t != t;
 }

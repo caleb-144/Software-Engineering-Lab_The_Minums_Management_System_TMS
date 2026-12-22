@@ -5,7 +5,7 @@ import '../screens/customer/outlet_picker_screen.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 
-/// ZUS-style bar: "Pickup at <outlet>  ▾". Tap it to change outlet or switch to Dine-in.
+/// ZUS-style bar: "Pickup at (outlet name)  ▾". Tap it to change outlet or switch to Dine-in.
 class OutletBar extends StatelessWidget {
   const OutletBar({super.key});
 

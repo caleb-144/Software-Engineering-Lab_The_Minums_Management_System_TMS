@@ -131,7 +131,7 @@ service cloud.firestore {
     // ---- Campus events: public to read, the CEO edits.
     match /events/{id} {
       allow read: if true;
-      allow write: if isCeo();
+      allow write: if isCeo() || isManager();
     }
 
     // ---- Check-ins: staff write their own; managers read their branch; the CEO reads all.

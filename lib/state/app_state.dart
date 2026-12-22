@@ -1594,12 +1594,29 @@ class AppState extends ChangeNotifier {
   }
 
   /// Manager: add or change a campus event (shown in "Coming up on campus").
-  void saveEvent(CampusEvent e) {
-    _fire(_db.collection('events').doc(e.id).set(e.toJson()));
-  }
+  /// Saves an event on the server and WAITS for the answer, so a refusal is shown instead of
+  /// the event silently vanishing. Returns an error message, or null when saved.
+  Future<String?> saveEvent(CampusEvent e) => _eventWrite(
+      () => _db.collection('events').doc(e.id).set(e.toJson()));
 
-  void deleteEvent(String id) {
-    _fire(_db.collection('events').doc(id).delete());
+  Future<String?> deleteEvent(String id) =>
+      _eventWrite(() => _db.collection('events').doc(id).delete());
+
+  Future<String?> _eventWrite(Future<void> Function() write) async {
+    if (!_isManager) return 'Only the CEO or a manager can change events.';
+    try {
+      await write().timeout(const Duration(seconds: 15));
+      return null;
+    } on FirebaseException catch (e) {
+      debugPrint('event write failed: ${e.code} ${e.message}');
+      if (e.code == 'permission-denied') {
+        return 'The server refused this (permission denied). Publish the latest firestore.rules '
+            'in the Firebase console, and check that Petrus\'s role is "ceo" in the users collection.';
+      }
+      return 'Could not save the event (${e.code}).';
+    } catch (_) {
+      return 'Could not reach the server. Check your internet and try again.';
+    }
   }
 
   String newEventId() => _newId('e');

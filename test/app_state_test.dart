@@ -119,6 +119,7 @@ void main() {
       customerName: 'Test',
       type: 'Pickup',
       payment: 'Cash at counter',
+      createdAt: DateTime(2026, 12, 1, 10),
       lines: [
         OrderLine(
             itemId: 'fr01', name: 'Frappe', size: 'Large, +Milk Foam', qty: 2, unitPrice: 7.0),
