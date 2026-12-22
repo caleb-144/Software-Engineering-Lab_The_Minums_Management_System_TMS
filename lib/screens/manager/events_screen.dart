@@ -50,7 +50,9 @@ class EventsScreen extends StatelessWidget {
                       final ok = await confirmDialog(
                           context, 'Delete this event?', e.title,
                           confirm: 'Delete', danger: true);
-                      if (ok) s.deleteEvent(e.id);
+                      if (!ok) return;
+                      final err = await s.deleteEvent(e.id);
+                      if (err != null && context.mounted) toast(context, err);
                     },
                   ),
                 );
@@ -61,155 +63,179 @@ class EventsScreen extends StatelessWidget {
 
   Future<void> _edit(BuildContext context, {CampusEvent? existing}) async {
     final s = context.read<AppState>();
-    final title = TextEditingController(text: existing?.title ?? '');
-    final where = TextEditingController(text: existing?.where ?? '');
-    final blurb = TextEditingController(text: existing?.blurb ?? '');
-    var date = existing?.date ?? DateTime.now().add(const Duration(days: 1));
-    var media = existing?.media ?? '';
-    var isVideo = existing?.isVideo ?? false;
-    var uploading = false;
-
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
-          child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: title, decoration: const InputDecoration(labelText: 'Event name')),
-            const SizedBox(height: 12),
-            TextField(controller: where, decoration: const InputDecoration(labelText: 'Where')),
-            const SizedBox(height: 12),
-            TextField(
-                controller: blurb,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Short description')),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.event),
-              label: Text(fmtDateTime(date)),
-              onPressed: () async {
-                final d = await showDatePicker(
-                  context: ctx,
-                  initialDate: date,
-                  firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                  lastDate: DateTime.now().add(const Duration(days: 730)),
-                );
-                if (d == null || !ctx.mounted) return;
-                final t = await showTimePicker(
-                    context: ctx, initialTime: TimeOfDay.fromDateTime(date));
-                if (t == null) return;
-                setSheet(() => date = DateTime(d.year, d.month, d.day, t.hour, t.minute));
-              },
+      builder: (_) => _EventSheet(state: s, existing: existing),
+    );
+  }
+}
+
+/// The add / edit sheet. It owns its text controllers, so they are disposed together with the
+/// sheet (after its closing animation), not while the sheet is still on screen.
+class _EventSheet extends StatefulWidget {
+  final AppState state;
+  final CampusEvent? existing;
+  const _EventSheet({required this.state, this.existing});
+
+  @override
+  State<_EventSheet> createState() => _EventSheetState();
+}
+
+class _EventSheetState extends State<_EventSheet> {
+  late final _title = TextEditingController(text: widget.existing?.title ?? '');
+  late final _where = TextEditingController(text: widget.existing?.where ?? '');
+  late final _blurb = TextEditingController(text: widget.existing?.blurb ?? '');
+  late DateTime _date =
+      widget.existing?.date ?? DateTime.now().add(const Duration(days: 1));
+  late String _media = widget.existing?.media ?? '';
+  late bool _isVideo = widget.existing?.isVideo ?? false;
+  bool _uploading = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _where.dispose();
+    _blurb.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 730)),
+    );
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_date));
+    if (t == null || !mounted) return;
+    setState(() => _date = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+  }
+
+  Future<void> _upload({required bool video}) async {
+    if (!CloudinaryService.isConfigured) {
+      toast(context, 'Set up Cloudinary first (see the guide).');
+      return;
+    }
+    setState(() => _uploading = true);
+    try {
+      final picker = ImagePicker();
+      final String url;
+      if (video) {
+        final x = await picker.pickVideo(
+            source: ImageSource.gallery, maxDuration: const Duration(seconds: 30));
+        if (x == null) return;
+        url = await CloudinaryService.uploadVideo(await x.readAsBytes());
+      } else {
+        final x = await picker.pickImage(
+            source: ImageSource.gallery, maxWidth: 1400, imageQuality: 80);
+        if (x == null) return;
+        url = await CloudinaryService.uploadImage(await x.readAsBytes());
+      }
+      if (!mounted) return;
+      setState(() {
+        _media = url;
+        _isVideo = video;
+      });
+    } on String catch (m) {
+      if (mounted) toast(context, m);
+    } catch (_) {
+      if (mounted) toast(context, video ? 'Could not open the video.' : 'Could not open the photo.');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_title.text.trim().isEmpty) {
+      toast(context, 'Enter the event name');
+      return;
+    }
+    final s = widget.state;
+    setState(() => _uploading = true);
+    final err = await s.saveEvent(CampusEvent(
+        widget.existing?.id ?? s.newEventId(),
+        _title.text.trim(),
+        _date,
+        _where.text.trim(),
+        _blurb.text.trim(),
+        media: _media,
+        isVideo: _isVideo));
+    if (!mounted) return;
+    setState(() => _uploading = false);
+    if (err != null) {
+      toast(context, err);
+      return;
+    }
+    Navigator.pop(context);
+    toast(context, 'Event saved. Customers see it on their Home page until it has finished.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: _title, decoration: const InputDecoration(labelText: 'Event name')),
+          const SizedBox(height: 12),
+          TextField(controller: _where, decoration: const InputDecoration(labelText: 'Where')),
+          const SizedBox(height: 12),
+          TextField(
+              controller: _blurb,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'Short description')),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.event),
+            label: Text(fmtDateTime(_date)),
+            onPressed: _pickDate,
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.photo_outlined),
+                label: const Text('Banner photo'),
+                onPressed: _uploading ? null : () => _upload(video: false),
+              ),
             ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.photo_outlined),
-                  label: const Text('Banner photo'),
-                  onPressed: uploading
-                      ? null
-                      : () async {
-                          if (!CloudinaryService.isConfigured) {
-                            return toast(ctx, 'Set up Cloudinary first (see the guide).');
-                          }
-                          setSheet(() => uploading = true);
-                          try {
-                            final x = await ImagePicker().pickImage(
-                                source: ImageSource.gallery,
-                                maxWidth: 1400,
-                                imageQuality: 80);
-                            if (x != null) {
-                              final url =
-                                  await CloudinaryService.uploadImage(await x.readAsBytes());
-                              setSheet(() {
-                                media = url;
-                                isVideo = false;
-                              });
-                            }
-                          } on String catch (m) {
-                            if (ctx.mounted) toast(ctx, m);
-                          } catch (_) {
-                            if (ctx.mounted) toast(ctx, 'Could not open the photo.');
-                          } finally {
-                            setSheet(() => uploading = false);
-                          }
-                        },
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.videocam_outlined),
-                  label: const Text('Banner video'),
-                  onPressed: uploading
-                      ? null
-                      : () async {
-                          if (!CloudinaryService.isConfigured) {
-                            return toast(ctx, 'Set up Cloudinary first (see the guide).');
-                          }
-                          setSheet(() => uploading = true);
-                          try {
-                            final x = await ImagePicker().pickVideo(
-                                source: ImageSource.gallery,
-                                maxDuration: const Duration(seconds: 30));
-                            if (x != null) {
-                              final url =
-                                  await CloudinaryService.uploadVideo(await x.readAsBytes());
-                              setSheet(() {
-                                media = url;
-                                isVideo = true;
-                              });
-                            }
-                          } on String catch (m) {
-                            if (ctx.mounted) toast(ctx, m);
-                          } catch (_) {
-                            if (ctx.mounted) toast(ctx, 'Could not open the video.');
-                          } finally {
-                            setSheet(() => uploading = false);
-                          }
-                        },
-                ),
-              ),
-            ]),
-            if (uploading)
-              const Padding(
-                  padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
-            if (media.isNotEmpty && !uploading)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(isVideo ? Icons.movie_outlined : Icons.image_outlined,
-                    color: Brand.success),
-                title: Text(isVideo ? 'Video banner added' : 'Photo banner added'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => setSheet(() {
-                    media = '';
-                    isVideo = false;
-                  }),
-                ),
-              ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: uploading ? null : () {
-                  if (title.text.trim().isEmpty) return toast(ctx, 'Enter the event name');
-                  s.saveEvent(CampusEvent(existing?.id ?? s.newEventId(), title.text.trim(),
-                      date, where.text.trim(), blurb.text.trim(),
-                      media: media, isVideo: isVideo));
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Save event'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.videocam_outlined),
+                label: const Text('Banner video'),
+                onPressed: _uploading ? null : () => _upload(video: true),
               ),
             ),
-          ])),
-        ),
+          ]),
+          if (_uploading)
+            const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+          if (_media.isNotEmpty && !_uploading)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(_isVideo ? Icons.movie_outlined : Icons.image_outlined,
+                  color: Brand.success),
+              title: Text(_isVideo ? 'Video banner added' : 'Photo banner added'),
+              trailing: IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  _media = '';
+                  _isVideo = false;
+                }),
+              ),
+            ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _uploading ? null : _save,
+              child: const Text('Save event'),
+            ),
+          ),
+        ]),
       ),
     );
-    title.dispose();
-    where.dispose();
-    blurb.dispose();
   }
 }

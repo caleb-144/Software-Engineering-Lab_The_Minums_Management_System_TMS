@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE MINUM'S - Payment</title>
+<style>
+ body{margin:0;font-family:system-ui,Roboto,sans-serif;background:#f7f7f7;color:#1a1a1a;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
+ .card{background:#fff;border:1px solid #e2e2e2;border-radius:20px;padding:32px 24px;max-width:360px;margin:16px}
+ a.btn{display:block;background:#151515;color:#fff;text-decoration:none;font-weight:800;border-radius:14px;padding:15px;margin-top:18px}
+ p{color:#6e6e6e}
+</style></head><body><div class="card">
+<div style="font-size:44px" id="ico">&#8987;</div>
+<h2 id="t">Checking your payment...</h2>
+<p id="m">Go back to THE MINUM'S app. Your order updates by itself.</p>
+<a class="btn" id="open" href="#">Return to THE MINUM'S</a>
+</div><script>
+ var q = new URLSearchParams(location.search), st = q.get('status_id');
+ var ok = st === '1', pending = st === '2';
+ document.getElementById('ico').innerHTML = ok ? '&#9989;' : (pending ? '&#8987;' : '&#10060;');
+ document.getElementById('t').textContent = ok ? 'Payment received' : (pending ? 'Payment pending' : 'Payment not completed');
+ document.getElementById('m').textContent = ok
+   ? 'Thank you! Go back to the app: your order is being prepared.'
+   : (pending ? 'Your bank is still confirming. The app updates once it is done.' : 'You can try again with "Pay now" on your order in the app.');
+ var android = /android/i.test(navigator.userAgent);
+ document.getElementById('open').href = android
+   ? 'intent://order#Intent;scheme=minums;package=com.example.minums_app;end' : 'minums://order';
+</script></body></html>

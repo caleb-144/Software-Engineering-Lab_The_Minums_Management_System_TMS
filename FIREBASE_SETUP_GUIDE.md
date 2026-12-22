@@ -301,3 +301,10 @@ and deploy hosting again.
 
 ## 6. Map
 The outlet picker uses OpenStreetMap tiles (free, no key). Phones need internet to see the map.
+
+---
+
+# V2.1 - Online payments (ToyyibPay)
+Follow `PAYMENTS_GUIDE.md` step by step. After the guide, `firebase deploy --only functions,hosting,firestore:rules`
+also publishes the updated rules (a customer can no longer cancel an order that is already paid).
+To hide the FPX / card buttons until you are ready, set `kOnlinePaymentsEnabled = false` in `lib/seed.dart`.

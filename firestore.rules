@@ -84,9 +84,23 @@ service cloud.firestore {
         && request.resource.data.branchId is string && request.resource.data.branchId != '';
       allow update: if isCeo() || isCrewOf(resource.data.branchId)
         || (signedIn() && resource.data.customerId == request.auth.uid
-            && resource.data.status == 'pending'
-            && onlyKeys(['status']) && request.resource.data.status == 'cancelled');
+            && resource.data.status == 'pending' && resource.data.paid == false
+            && onlyKeys(['status']) && request.resource.data.status == 'cancelled')
+        // DEMO payments only (testing without a gateway): allowed while meta/settings.demoPayments is true.
+        // Delete that document (or set it to false) before you go live.
+        || (signedIn() && resource.data.customerId == request.auth.uid
+            && resource.data.paid == false
+            && resource.data.payment in ['FPX online banking', 'Credit / debit card']
+            && onlyKeys(['paid', 'paidAt']) && request.resource.data.paid == true
+            && exists(/databases/$(database)/documents/meta/settings)
+            && get(/databases/$(database)/documents/meta/settings).data.demoPayments == true);
       allow delete: if false;
+    }
+
+    // ---- App settings (only the CEO changes them).
+    match /meta/settings {
+      allow read: if signedIn();
+      allow write: if isCeo();
     }
 
     // ---- Order number counter (shared by all branches).
@@ -117,7 +131,7 @@ service cloud.firestore {
     // ---- Campus events: public to read, the CEO edits.
     match /events/{id} {
       allow read: if true;
-      allow write: if isCeo();
+      allow write: if isCeo() || isManager();
     }
 
     // ---- Check-ins: staff write their own; managers read their branch; the CEO reads all.

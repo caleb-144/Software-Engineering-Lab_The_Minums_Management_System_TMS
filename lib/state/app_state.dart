@@ -1335,6 +1335,9 @@ class AppState extends ChangeNotifier {
   String? cancelOrder(String id) {
     final o = orderById(id);
     if (o == null) return 'Order not found';
+    if (o.paid && isOnlinePayment(o.payment)) {
+      return 'Paid online. Please ask the outlet for a refund.';
+    }
     if (!o.status.isActive || o.status == OrderStatus.ready && o.paid) {
       return 'This order can no longer be cancelled';
     }
@@ -1369,6 +1372,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _fire(batch.commit());
     return null;
+  }
+
+  /// DEMO payment: marks the customer's own online order as paid (needs meta/settings.demoPayments = true).
+  Future<String?> demoPay(String id) async {
+    final o = orderById(id);
+    if (o == null) return 'Order not found';
+    try {
+      final now = DateTime.now();
+      await _db.collection('orders').doc(id).update({
+        'paid': true,
+        'paidAt': now.toIso8601String(),
+      }).timeout(const Duration(seconds: 12));
+      o.paid = true;
+      o.paidAt = now;
+      notifyListeners();
+      return null;
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        return 'Demo payments are switched off. In Firestore create meta > settings with demoPayments = true.';
+      }
+      return 'Could not complete the demo payment (${e.code}).';
+    } catch (_) {
+      return 'No connection. Please try again.';
+    }
   }
 
   void markPaid(String id) {
@@ -1567,12 +1594,29 @@ class AppState extends ChangeNotifier {
   }
 
   /// Manager: add or change a campus event (shown in "Coming up on campus").
-  void saveEvent(CampusEvent e) {
-    _fire(_db.collection('events').doc(e.id).set(e.toJson()));
-  }
+  /// Saves an event on the server and WAITS for the answer, so a refusal is shown instead of
+  /// the event silently vanishing. Returns an error message, or null when saved.
+  Future<String?> saveEvent(CampusEvent e) => _eventWrite(
+      () => _db.collection('events').doc(e.id).set(e.toJson()));
 
-  void deleteEvent(String id) {
-    _fire(_db.collection('events').doc(id).delete());
+  Future<String?> deleteEvent(String id) =>
+      _eventWrite(() => _db.collection('events').doc(id).delete());
+
+  Future<String?> _eventWrite(Future<void> Function() write) async {
+    if (!_isManager) return 'Only the CEO or a manager can change events.';
+    try {
+      await write().timeout(const Duration(seconds: 15));
+      return null;
+    } on FirebaseException catch (e) {
+      debugPrint('event write failed: ${e.code} ${e.message}');
+      if (e.code == 'permission-denied') {
+        return 'The server refused this (permission denied). Publish the latest firestore.rules '
+            'in the Firebase console, and check that Petrus\'s role is "ceo" in the users collection.';
+      }
+      return 'Could not save the event (${e.code}).';
+    } catch (_) {
+      return 'Could not reach the server. Check your internet and try again.';
+    }
   }
 
   String newEventId() => _newId('e');

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../seed.dart';
+import '../../services/payment_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -16,7 +18,7 @@ class CartScreen extends StatefulWidget {
 }
 
 class _CartScreenState extends State<CartScreen> {
-  String _payment = 'Cash at counter';
+  String _payment = kPayCash;
   final _note = TextEditingController();
   bool _busy = false;
 
@@ -44,6 +46,13 @@ class _CartScreenState extends State<CartScreen> {
       return;
     }
     if (s.orderDiag != null) toast(context, s.orderDiag!);
+    if (isOnlinePayment(_payment)) {
+      // the order exists (and its stock is reserved); now pay for it
+      final perr = await PaymentService.start(context, res.order!.id);
+      if (!mounted) return;
+      if (perr != null) toast(context, '$perr You can retry with "Pay now" on your order.');
+    }
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -149,35 +158,37 @@ class _CartScreenState extends State<CartScreen> {
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   Pill(
-                      label: 'Cash at counter',
+                      label: kPayCash,
                       icon: Icons.payments_outlined,
-                      selected: _payment == 'Cash at counter',
-                      onTap: () => setState(() => _payment = 'Cash at counter')),
+                      selected: _payment == kPayCash,
+                      onTap: () => setState(() => _payment = kPayCash)),
                   Pill(
-                      label: 'QR at counter',
+                      label: kPayQr,
                       icon: Icons.qr_code_2,
-                      selected: _payment == 'QR at counter',
-                      onTap: () => setState(() => _payment = 'QR at counter')),
+                      selected: _payment == kPayQr,
+                      onTap: () => setState(() => _payment = kPayQr)),
                 ]),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  Pill(
-                      label: 'FPX online banking',
-                      icon: Icons.account_balance_outlined,
-                      selected: false,
-                      onTap: () => toast(context,
-                          'FPX needs a payment gateway. See PAYMENTS_GUIDE.md to switch it on.')),
-                  Pill(
-                      label: 'Credit / debit card',
-                      icon: Icons.credit_card,
-                      selected: false,
-                      onTap: () => toast(context,
-                          'Card payment needs a payment gateway. See PAYMENTS_GUIDE.md.')),
+                  if (kOnlinePaymentsEnabled) ...[
+                    Pill(
+                        label: kPayFpx,
+                        icon: Icons.account_balance_outlined,
+                        selected: _payment == kPayFpx,
+                        onTap: () => setState(() => _payment = kPayFpx)),
+                    Pill(
+                        label: kPayCard,
+                        icon: Icons.credit_card,
+                        selected: _payment == kPayCard,
+                        onTap: () => setState(() => _payment = kPayCard)),
+                  ],
                 ]),
                 const SizedBox(height: 8),
-                const Text(
-                  'Cash and QR are paid at the counter. FPX and card are coming soon.',
-                  style: TextStyle(color: Brand.grey, fontSize: 12),
+                Text(
+                  isOnlinePayment(_payment)
+                      ? 'You will pay securely on the ToyyibPay page. Minimum RM 1.00.'
+                      : 'Cash and QR are paid at the counter.',
+                  style: const TextStyle(color: Brand.grey, fontSize: 12),
                 ),
                 const SizedBox(height: 20),
                 TextField(
