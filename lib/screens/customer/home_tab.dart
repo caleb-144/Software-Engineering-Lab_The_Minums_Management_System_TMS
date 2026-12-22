@@ -113,7 +113,7 @@ class HomeTab extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.fromLTRB(22, 22, 12, 22),
                 decoration: BoxDecoration(
-                    gradient: Brand.gradient, borderRadius: BorderRadius.circular(24)),
+                    color: Brand.primary, borderRadius: BorderRadius.circular(24)),
                 child: Row(children: [
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -375,7 +375,7 @@ class _HotCard extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
-                    color: rank == 1 ? Brand.primary : Brand.grey,
+                    color: rank == 1 ? Brand.primary : Brand.ink,
                     borderRadius: BorderRadius.circular(20)),
                 child: Text('#$rank',
                     style: const TextStyle(

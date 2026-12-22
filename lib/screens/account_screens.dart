@@ -11,14 +11,14 @@ import 'thread_screen.dart';
 
 /// Preset avatars (icon on a colour) that the customer can choose from.
 const List<(IconData, Color)> kAvatars = [
-  (Icons.local_cafe, Color(0xFF151515)),
-  (Icons.icecream, Color(0xFF3A3A3A)),
-  (Icons.bubble_chart, Color(0xFF595959)),
-  (Icons.eco, Color(0xFF777777)),
-  (Icons.emoji_food_beverage, Color(0xFF2B2B2B)),
-  (Icons.ramen_dining, Color(0xFF4A4A4A)),
-  (Icons.cake, Color(0xFF686868)),
-  (Icons.local_drink, Color(0xFF858585)),
+  (Icons.local_cafe, Color(0xFFE8590C)),
+  (Icons.icecream, Color(0xFFE64980)),
+  (Icons.bubble_chart, Color(0xFF7048E8)),
+  (Icons.eco, Color(0xFF2E9E5B)),
+  (Icons.emoji_food_beverage, Color(0xFF1C7ED6)),
+  (Icons.ramen_dining, Color(0xFFF08C00)),
+  (Icons.cake, Color(0xFFC2255C)),
+  (Icons.local_drink, Color(0xFF0CA678)),
 ];
 
 class UserAvatar extends StatelessWidget {

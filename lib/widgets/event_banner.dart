@@ -136,7 +136,12 @@ class _Slide extends StatelessWidget {
     Widget bg;
     if (e.media.isEmpty) {
       bg = Container(
-        decoration: const BoxDecoration(gradient: Brand.gradient),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+              colors: [Brand.primary, Brand.primaryDark],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight),
+        ),
       );
     } else if (e.isVideo) {
       bg = _VideoBg(url: CloudinaryService.videoMp4(e.media), play: active);
@@ -144,7 +149,7 @@ class _Slide extends StatelessWidget {
       bg = Image.network(
         CloudinaryService.banner(e.media),
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Container(color: Brand.ink),
+        errorBuilder: (_, __, ___) => Container(color: Brand.primary),
         loadingBuilder: (_, child, p) =>
             p == null ? child : Container(color: Brand.primarySoft),
       );
