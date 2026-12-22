@@ -1,6 +1,6 @@
 # THE MINUM'S Management System (v1.2)
 
-Flutter app: ordering, inventory, attendance, AI assistant. Black, grey and white theme, Firebase backend.
+Flutter app: ordering, inventory, attendance, AI assistant. Orange/cream theme, Firebase backend.
 
 1. Read **FIREBASE_SETUP_GUIDE.md** (Auth, Firestore, Cloudinary photos, Google AI Studio key - all free).
 2. `flutter pub get` then `flutter run` (Android 10+).
