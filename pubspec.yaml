@@ -1,7 +1,7 @@
 name: minums_app
 description: THE MINUM'S Management System (TMS) - ordering, inventory, attendance and AI assistant.
 publish_to: 'none'
-version: 1.10.2+12
+version: 2.0.0+14
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -13,6 +13,11 @@ dependencies:
   image_picker: ^1.1.2
   http: ^1.2.2
   video_player: ^2.9.2
+  shared_preferences: ^2.3.2
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  app_links: ^6.3.3
+  qr_flutter: ^4.1.0
   intl: '>=0.19.0 <1.0.0'
   material_ui: any
 

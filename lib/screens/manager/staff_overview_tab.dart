@@ -12,7 +12,7 @@ class StaffOverviewTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final recent = s.attendance.take(30).toList();
+    final recent = s.branchAttendance.take(30).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Staff')),
       body: ListView(

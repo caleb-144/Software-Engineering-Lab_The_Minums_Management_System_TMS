@@ -41,7 +41,7 @@ class _InventoryTabState extends State<InventoryTab> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.canEdit ? 'Menu & stock' : 'Inventory'),
+        title: Text(widget.canEdit ? 'Menu & stock' : (s.branchName.isEmpty ? 'Inventory' : 'Inventory · ${s.branchName}')),
         actions: [
           if (widget.canEdit)
             IconButton(
@@ -200,10 +200,10 @@ class _InventoryRow extends StatelessWidget {
           Column(
             children: [
               Switch(
-                value: item.available,
+                value: !item.branchOff,
                 onChanged: (v) => s.setAvailable(item.id, v),
               ),
-              Text(item.available ? 'Listed' : 'Hidden',
+              Text(!item.branchOff ? 'Listed' : 'Hidden',
                   style: const TextStyle(fontSize: 10, color: Brand.grey)),
             ],
           ),

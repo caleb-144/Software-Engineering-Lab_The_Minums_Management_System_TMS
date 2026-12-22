@@ -21,7 +21,7 @@ class DashboardTab extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         children: [
-          const Text('Today',
+          Text(s.hasBranch ? 'Today · ${s.branchName}' : 'Today',
               style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -0.6)),
           const SizedBox(height: 14),
           Row(children: [

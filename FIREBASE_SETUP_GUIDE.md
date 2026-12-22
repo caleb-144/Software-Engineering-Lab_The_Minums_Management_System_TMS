@@ -260,3 +260,44 @@ Under a fallback answer the assistant now prints why, in small grey text: "Menu 
   Generative Language API) and try that.
 - *Gemini API 404* -> the model name is wrong. Change `kGeminiModel`.
 - *Gemini API 429* -> free limit reached, wait a minute.
+
+
+---
+
+# V2.0 - Branches, outlet map and table QR codes
+
+## 1. Publish the new rules (required)
+Firebase console > Firestore Database > Rules > paste `firestore.rules` > Publish.
+
+## 2. Make Petrus the CEO
+Firestore Database > `users` > Petrus's document > change the field `role` from `manager` to `ceo`
+(status stays `approved`). Log out and log in again.
+The first time the CEO opens the app, a branch called **THE MINUM'S Main** is created automatically.
+It receives all your current stock counts, orders and staff, so nothing is lost.
+
+## 3. Add branches
+CEO > **Branches** tab > **New branch**. Fill in the name, address, hours and the map pin
+(latitude/longitude: open Google Maps, long-press the shop, copy the two numbers).
+Every menu item starts with 10 in the new branch; change it under **Menu** (the bar at the bottom shows which branch you are viewing).
+
+## 4. Managers and staff
+* Branches tab > top-right person icon > enter the e-mail of someone who already signed up >
+  choose **Branch manager** or **Staff** and the branch.
+* Staff can also sign up themselves and pick their branch; their branch manager approves them.
+* A branch manager sees only their own branch (orders, stock, staff, messages). Only the CEO edits menu items and prices.
+
+## 5. Table QR codes (scan at the table, app opens)
+1. Install Firebase tools: `npm install -g firebase-tools`, then `firebase login`.
+2. In the project folder run `firebase deploy --only hosting`. This publishes the `hosting/` landing page at
+   `https://the-minum-s.web.app`. (If your site address is different, change `kWebBase` in `lib/seed.dart`
+   and the host in `android/app/src/main/AndroidManifest.xml`.)
+3. In the app: Branches > edit a branch > **Table QR codes**. Print each code and put it on the table.
+4. A customer scans with the phone camera. The page opens THE MINUM'S app on that outlet's menu in Dine-in mode with the table already set.
+   Until the app is on the Play Store, set `INSTALL_URL` in `hosting/index.html` to where people can download it.
+
+Optional, so the link opens the app **without** the landing page: put your app's SHA-256 fingerprint
+(Android Studio > Gradle > app > Tasks > android > signingReport) into `hosting/.well-known/assetlinks.json`
+and deploy hosting again.
+
+## 6. Map
+The outlet picker uses OpenStreetMap tiles (free, no key). Phones need internet to see the map.

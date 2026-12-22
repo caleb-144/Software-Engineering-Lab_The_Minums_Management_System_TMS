@@ -9,6 +9,7 @@ import 'screens/customer/customer_shell.dart';
 import 'screens/manager/manager_shell.dart';
 import 'screens/splash_screen.dart';
 import 'screens/staff/staff_shell.dart';
+import 'services/deep_link_service.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 
@@ -26,6 +27,7 @@ Future<void> main() async {
 
   final state = AppState();
   await state.init(useFirebase: firebaseOk);
+  DeepLinkService.start(state); // table QR codes open the app straight at that table
   runApp(ChangeNotifierProvider<AppState>.value(value: state, child: const MinumsApp()));
 }
 
@@ -62,6 +64,7 @@ class _Root extends StatelessWidget {
       case Role.staff:
         return const StaffShell();
       case Role.manager:
+      case Role.ceo:
         return const ManagerShell();
     }
   }

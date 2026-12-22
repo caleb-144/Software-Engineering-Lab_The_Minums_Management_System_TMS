@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minums_app/models.dart';
 import 'package:minums_app/seed.dart';
+import 'package:minums_app/services/deep_link_service.dart';
 import 'package:minums_app/state/app_state.dart';
 import 'package:minums_app/utils/validators.dart';
 
@@ -138,5 +139,50 @@ void main() {
     final back = CampusEvent.fromJson(e.toJson());
     expect(back.isVideo, true);
     expect(back.media, e.media);
+  });
+
+  test('table QR links open the right branch and table', () {
+    final a = DeepLinkService.parse(Uri.parse(tableLink('main', '7')))!;
+    expect(a.branch, 'main');
+    expect(a.table, '7');
+    final b = DeepLinkService.parse(Uri.parse('minums://order?branch=klcc&table=12'))!;
+    expect((b.branch, b.table), ('klcc', '12'));
+    final c = DeepLinkService.parse(Uri.parse(tableLink('main')))!;
+    expect(c.table, '');
+    expect(DeepLinkService.parse(Uri.parse('https://example.com/other')), isNull);
+  });
+
+  test('QR scan before the branches load is remembered, then applied', () async {
+    final s = await _make();
+    s.startTableOrder('main', '3'); // branches not loaded yet
+    expect(s.tableNo, '');
+    s.branches = [Branch(id: 'main', name: 'Main', tables: 10)];
+    s.startTableOrder('main', '3');
+    expect(s.branchId, 'main');
+    expect(s.orderType, 'Dine-in');
+    expect(s.tableNo, '3');
+    expect(s.requestedTab, 1);
+  });
+
+  test('changing outlet empties the cart; only the CEO edits the menu', () async {
+    final s = await _make();
+    s.branches = [Branch(id: 'a', name: 'A'), Branch(id: 'b', name: 'B')];
+    s.selectBranch('a');
+    expect(s.addToCart('fr01', ['Regular'], 1), isNull);
+    s.selectBranch('b');
+    expect(s.cart, isEmpty);
+    expect(s.canEditMenu, false);
+    expect(s.isCeo, false);
+  });
+
+  test('dine-in orders need a table number', () async {
+    final s = await _make();
+    expect(s.orderType, 'Pickup');
+    s.setOrderType('Dine-in');
+    expect(s.tableNo, '');
+    s.setTable(' 5 ');
+    expect(s.tableNo, '5');
+    s.setOrderType('Pickup');
+    expect(s.tableNo, '');
   });
 }

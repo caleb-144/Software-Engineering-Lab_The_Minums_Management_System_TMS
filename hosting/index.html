@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE MINUM'S - Order at your table</title>
+<style>
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#f7f7f7;color:#1a1a1a;
+       display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
+  .card{background:#fff;border:1px solid #e2e2e2;border-radius:20px;padding:32px 24px;max-width:360px;margin:16px}
+  h1{font-size:22px;margin:8px 0 4px}
+  p{color:#6e6e6e;margin:6px 0}
+  .tag{display:inline-block;background:#151515;color:#fff;border-radius:999px;padding:6px 14px;font-weight:700;margin:10px 0}
+  a.btn{display:block;background:#151515;color:#fff;text-decoration:none;font-weight:800;border-radius:14px;padding:15px;margin-top:18px}
+  a.alt{display:block;color:#151515;margin-top:14px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="card">
+  <div style="font-size:42px">&#129380;</div>
+  <h1>THE MINUM'S</h1>
+  <p>Opening the app to order for</p>
+  <div class="tag" id="where">your table</div>
+  <a class="btn" id="open" href="#">Open THE MINUM'S app</a>
+  <a class="alt" id="install" href="#" style="display:none">Don't have the app? Get it here</a>
+  <p style="font-size:12px;margin-top:18px">Scan the QR code on your table again if nothing happens.</p>
+</div>
+<script>
+  // /t/<branch>/<table>
+  var seg = location.pathname.split('/').filter(Boolean);
+  var branch = seg[1] || '', table = seg[2] || '';
+  var label = table ? 'Table ' + table : 'pick-up';
+  document.getElementById('where').textContent = label;
+
+  var query = 'branch=' + encodeURIComponent(branch) + (table ? '&table=' + encodeURIComponent(table) : '');
+  var isAndroid = /android/i.test(navigator.userAgent);
+  var pkg = 'com.example.minums_app';
+  // Android: the intent:// link opens the app, or goes to the fallback if it is not installed.
+  var INSTALL_URL = '';   // <- put your app download / Play Store link here when you have one
+  var intent = 'intent://order?' + query + '#Intent;scheme=minums;package=' + pkg +
+               (INSTALL_URL ? ';S.browser_fallback_url=' + encodeURIComponent(INSTALL_URL) : '') + ';end';
+  var link = isAndroid ? intent : 'minums://order?' + query;
+  document.getElementById('open').href = link;
+  if (INSTALL_URL) { var i = document.getElementById('install'); i.href = INSTALL_URL; i.style.display = 'block'; }
+  if (branch) setTimeout(function(){ location.href = link; }, 400);
+</script>
+</body>
+</html>
