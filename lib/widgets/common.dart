@@ -52,25 +52,17 @@ IconData categoryIcon(String category) {
 Color categoryTint(String category) {
   switch (category) {
     case 'Matcha':
-      return const Color(0xFFE4F3DC);
     case 'Taro':
-      return const Color(0xFFEBE1F6);
     case 'Cocoa':
     case 'Beverages':
-      return const Color(0xFFEBDCCF);
+      return const Color(0xFFE6E6E6);
     case 'Red Velvet':
     case 'Frappe':
-      return const Color(0xFFFFDDE4);
-    case 'Sprite':
-    case 'Soft Drinks':
-    case 'Air Balang':
-    case 'Other Drinks':
-      return const Color(0xFFDDEFFB);
     case 'Latte':
     case 'Thai Tea':
-      return const Color(0xFFF6E3D3);
+      return const Color(0xFFEDEDED);
     default:
-      return const Color(0xFFFFF0C2);
+      return const Color(0xFFF1F1F1);
   }
 }
 
@@ -284,7 +276,7 @@ class Tag extends StatelessWidget {
   }
 }
 
-/// Order status: grey = received, orange = preparing, green = ready/completed, red = cancelled.
+/// Order status: grey = received, amber = preparing, green = ready/completed, red = cancelled.
 class StatusBadge extends StatelessWidget {
   final OrderStatus status;
   const StatusBadge(this.status);

@@ -1,18 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Colour tokens: warm orange + cream, with clear green / red for status.
-/// Change a colour here and the whole app follows.
+/// Colour tokens: black, grey and white (like the MINUM'S logo), with green / red / amber only
+/// for status. Change a colour here and the whole app follows.
 class Brand {
-  static const primary = Color(0xFFE8590C);
-  static const primaryDark = Color(0xFFC94A06);
-  static const primarySoft = Color(0xFFFFEBDD);
+  static const primary = Color(0xFF151515); // black: buttons, selected states
+  static const primaryDark = Color(0xFF000000);
+  static const primarySoft = Color(0xFFECECEC); // light grey: selected chips, soft badges
 
-  static const ink = Color(0xFF2E2A27);
-  static const grey = Color(0xFF7A736D);
-  static const line = Color(0xFFF0E3D8);
-  static const soft = Color(0xFFFFF3EA);
-  static const cream = Color(0xFFFFFAF5);
+  static const ink = Color(0xFF1A1A1A);
+  static const grey = Color(0xFF6E6E6E);
+  static const line = Color(0xFFE2E2E2);
+  static const soft = Color(0xFFF2F2F2);
+  static const cream = Color(0xFFF7F7F7); // page background
   static const white = Color(0xFFFFFFFF);
+
+  /// Dark gradient for banners and hero areas.
+  static const gradient = LinearGradient(
+    colors: [Color(0xFF3A3A3A), Color(0xFF0B0B0B)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  /// Light grey gradient (like the app icon) for soft panels.
+  static const gradientLight = LinearGradient(
+    colors: [Color(0xFFFFFFFF), Color(0xFFE6E6E6)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
 
   static const success = Color(0xFF2E9E5B); // green: checked in, ready, paid
   static const successSoft = Color(0xFFE3F5EA);
@@ -61,7 +75,7 @@ ThemeData buildTheme() {
       style: FilledButton.styleFrom(
         backgroundColor: Brand.primary,
         foregroundColor: Brand.white,
-        disabledBackgroundColor: const Color(0xFFE2D6CC),
+        disabledBackgroundColor: const Color(0xFFCFCFCF),
         disabledForegroundColor: Brand.white,
         minimumSize: const Size(0, 52),
         shape: const StadiumBorder(),
