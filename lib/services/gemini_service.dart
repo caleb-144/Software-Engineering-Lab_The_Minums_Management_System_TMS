@@ -32,8 +32,15 @@ class ChatReply {
   final bool escalate; // true => offer "Send to manager"
   final ChatSource source;
   final List<String> itemIds; // items shown as tappable cards
+  final String? note; // why the AI was not used (shown in small grey text)
   const ChatReply(this.text,
-      {this.escalate = false, this.source = ChatSource.menu, this.itemIds = const []});
+      {this.escalate = false,
+      this.source = ChatSource.menu,
+      this.itemIds = const [],
+      this.note});
+
+  ChatReply withNote(String? n) => ChatReply(text,
+      escalate: escalate, source: source, itemIds: itemIds, note: n);
 }
 
 /// FR-04: AI menu assistant, built on the **Gemini API from Google AI Studio** (free tier).
@@ -102,15 +109,25 @@ class GeminiService {
 
     final faq = _faq(s, menu, hot);
     if (faq != null) return faq;
-    if (!aiEnabled || !hasKey) return localAnswer(question, menu, hot);
+    if (!aiEnabled) {
+      return localAnswer(question, menu, hot).withNote('AI is switched off (USE_AI=false)');
+    }
+    if (!hasKey) {
+      return localAnswer(question, menu, hot)
+          .withNote('no Gemini key set in lib/config/gemini_config.dart');
+    }
 
     final key = '$s|${_menuContext(menu).hashCode}';
     if (history.isEmpty) {
       final cached = _cache[key];
       if (cached != null) return cached;
     }
-    if (!_allowCall()) return localAnswer(question, menu, hot);
+    if (!_allowCall()) {
+      return localAnswer(question, menu, hot)
+          .withNote('too many questions in a short time, wait a minute');
+    }
 
+    String why = 'the answer was empty or did not match the menu';
     try {
       final r = await _askAi(question, menu, hot, history).timeout(timeout);
       if (r != null) {
@@ -118,11 +135,13 @@ class GeminiService {
         return r;
       }
     } on TimeoutException {
-      // slow -> offline matcher
+      why = 'Gemini took too long to answer';
     } catch (e) {
       debugPrint('Gemini request failed: $e');
+      final msg = '$e'.replaceAll(RegExp(r'\s+'), ' ');
+      why = msg.length > 150 ? '${msg.substring(0, 150)}...' : msg;
     }
-    return localAnswer(question, menu, hot);
+    return localAnswer(question, menu, hot).withNote(why);
   }
 
   // ----------------------------------------------------------------- helpers
@@ -298,10 +317,23 @@ ${_menuContext(menu, hot: hot)}''';
         }
       }
     }
-    for (final match in RegExp(r'RM\s?(\d+(?:\.\d{1,2})?)', caseSensitive: false).allMatches(text)) {
-      final v = double.tryParse(match.group(1)!);
-      if (v == null) continue;
-      if (!allowed.any((a) => (a - v).abs() < 0.005)) return false;
+    // Only prices written right next to an item name are checked. A budget the customer
+    // mentioned ("under RM6") or a general number must not make a good answer fail.
+    for (final m in mentioned) {
+      final name = m.name.toLowerCase();
+      var from = 0;
+      while (true) {
+        final at = lower.indexOf(name, from);
+        if (at < 0) break;
+        final end = at + name.length;
+        final near = text.substring(end, end + 28 > text.length ? text.length : end + 28);
+        final hit = RegExp(r'RM\s?(\d+(?:\.\d{1,2})?)', caseSensitive: false).firstMatch(near);
+        if (hit != null) {
+          final v = double.tryParse(hit.group(1)!);
+          if (v != null && !allowed.any((x) => (x - v).abs() < 0.005)) return false;
+        }
+        from = end;
+      }
     }
     final saysSoldOut = _soldOutWords.any(lower.contains);
     for (final m in mentioned) {

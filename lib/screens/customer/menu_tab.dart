@@ -6,6 +6,8 @@ import '../../seed.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/outlet_bar.dart';
+import 'outlet_picker_screen.dart';
 import 'cart_screen.dart';
 import 'item_sheet.dart';
 
@@ -29,14 +31,41 @@ class _MenuTabState extends State<MenuTab> {
       return m.category == _cat;
     }).toList();
 
+    if (!s.hasBranch) {
+      return Scaffold(
+        backgroundColor: Brand.cream,
+        body: SafeArea(
+          child: Column(children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: OutletBar(),
+            ),
+            Expanded(
+              child: EmptyState(Icons.storefront_outlined, 'Choose your outlet first',
+                  subtitle: 'Menu and stock are different at every outlet.',
+                  action: FilledButton(
+                    onPressed: () => Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => const OutletPickerScreen())),
+                    child: const Text('Choose outlet'),
+                  )),
+            ),
+          ]),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: Brand.cream,
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: OutletBar(),
+            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: Row(children: [
                 Expanded(
                   child: TextField(

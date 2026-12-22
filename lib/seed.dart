@@ -19,10 +19,11 @@ const List<String> kCategories = [
 ];
 
 /// Default stock for a new menu item and the amount the restock dialog starts from (was 5).
-const int kDefaultStock = 10;
+/// Opening stock of a new item only. It is NOT a minimum: stock is never topped up automatically.
+const int kStartingStock = 10;
 
 /// Shown at the bottom of the Account page.
-const String kAppVersion = '1.9.0';
+const String kAppVersion = '2.1.1';
 
 const String kServicesInfo =
     'Services: pickup and dine-in. Payment is made at the counter (cash or QR). '
@@ -56,7 +57,7 @@ const List<String> kAiPrompts = ['Recommend something sweet', "What's good under
 const String kManagerEmail = 'petrus@minums.com';
 
 /// THE MINUM'S 2026 menu (from "THE MINUM'S - 2026 LATEST MENU" PDF), with the customisation
-/// rules the owner asked for. Every item starts with [kDefaultStock] units.
+/// rules the owner asked for. Every item starts with [kStartingStock] units.
 /// Photos are added in the app (Menu & stock -> item).
 List<MenuItem> seedMenu() {
   MenuItem m(String id, String name, String cat, double price, String desc,
@@ -68,7 +69,7 @@ List<MenuItem> seedMenu() {
           price: price,
           description: desc,
           groups: groups,
-          stock: kDefaultStock);
+          stock: kStartingStock);
   return [
     m('bv01', 'Milo', 'Beverages', 3.5, '', _beverage(hot: true)),
     m('bv02', 'Milo Dinasour', 'Beverages', 5.0, '', _beverage(hot: false)),
@@ -253,3 +254,26 @@ List<OptionGroup> _iceCup() => [
         OptionChoice('Large', 0.70),
       ]),
     ];
+
+/// Payment labels saved on an order. Online ones are paid through ToyyibPay (FPX / card).
+const String kPayCash = 'Cash at counter';
+const String kPayQr = 'QR at counter';
+const String kPayFpx = 'FPX online banking';
+const String kPayCard = 'Credit / debit card';
+bool isOnlinePayment(String p) => p == kPayFpx || p == kPayCard;
+
+/// TEST MODE: FPX / card show a pretend payment page inside the app (no gateway, no money, no
+/// Firebase Blaze plan). Set to false when you connect ToyyibPay for real. Also set
+/// meta/settings.demoPayments to false (or delete it) in Firestore.
+const bool kDemoPayments = true;
+
+/// Set to false to hide the FPX / card buttons (for example before the payment setup is finished).
+const bool kOnlinePaymentsEnabled = true;
+
+/// Web address used inside the table QR codes. Must match your Firebase Hosting site
+/// (Firebase console > Hosting). Default for project id the-minum-s.
+const String kWebBase = 'https://the-minum-s.web.app';
+
+/// QR code text for a table (or the whole outlet when [table] is empty).
+String tableLink(String branchId, [String table = '']) =>
+    table.isEmpty ? '$kWebBase/t/$branchId' : '$kWebBase/t/$branchId/$table';

@@ -22,7 +22,7 @@ class _OrdersQueueState extends State<OrdersQueue> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final list = s.orders.where((o) {
+    final list = s.branchOrders.where((o) {
       switch (_filter) {
         case 'Active':
           return o.status.isActive;
@@ -105,7 +105,7 @@ class _OrderCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              Tag(o.type),
+              Tag(o.table.isEmpty ? o.type : '${o.type} · Table ${o.table}'),
               const SizedBox(width: 6),
               Tag(o.paid ? 'Paid' : 'Unpaid - ${o.payment}', filled: !o.paid),
               const Spacer(),

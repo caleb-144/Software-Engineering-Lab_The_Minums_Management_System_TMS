@@ -8,6 +8,7 @@ import '../account_page.dart';
 import 'chat_tab.dart';
 import 'home_tab.dart';
 import 'menu_tab.dart';
+import 'outlet_picker_screen.dart';
 import 'orders_tab.dart';
 
 class CustomerShell extends StatefulWidget {
@@ -19,12 +20,34 @@ class CustomerShell extends StatefulWidget {
 
 class _CustomerShellState extends State<CustomerShell> {
   int _index = 0;
+  bool _asked = false;
 
   void _go(int i) => setState(() => _index = i);
 
   @override
   Widget build(BuildContext context) {
-    final active = context.watch<AppState>().myOrders.where((o) => o.status.isActive).length;
+    final st = context.watch<AppState>();
+    final active = st.myOrders.where((o) => o.status.isActive).length;
+
+    // A table QR code asks for the Menu tab.
+    if (st.requestedTab != null) {
+      final t = st.requestedTab!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        st.requestedTab = null;
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        setState(() => _index = t);
+      });
+    }
+    // First visit with several outlets: ask which one (like ZUS).
+    if (!_asked && st.ready && st.branches.isNotEmpty && !st.hasBranch) {
+      _asked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.push(
+            context, MaterialPageRoute(builder: (_) => const OutletPickerScreen()));
+      });
+    }
     return Scaffold(
       body: IndexedStack(
         index: _index,

@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../seed.dart';
+import '../../services/payment_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../login_screen.dart';
+import 'outlet_picker_screen.dart';
 import 'order_detail_screen.dart';
 
 class CartScreen extends StatefulWidget {
@@ -15,8 +18,7 @@ class CartScreen extends StatefulWidget {
 }
 
 class _CartScreenState extends State<CartScreen> {
-  String _type = 'Pickup';
-  String _payment = 'Cash at counter';
+  String _payment = kPayCash;
   final _note = TextEditingController();
   bool _busy = false;
 
@@ -36,13 +38,21 @@ class _CartScreenState extends State<CartScreen> {
       if (!ok || !mounted) return;
     }
     setState(() => _busy = true);
-    final res = await s.placeOrder(type: _type, payment: _payment, note: _note.text);
+    final res = await s.placeOrder(type: s.orderType, payment: _payment, note: _note.text);
     if (!mounted) return;
     if (res.error != null) {
       setState(() => _busy = false);
       toast(context, res.error!);
       return;
     }
+    if (s.orderDiag != null) toast(context, s.orderDiag!);
+    if (isOnlinePayment(_payment)) {
+      // the order exists (and its stock is reserved); now pay for it
+      final perr = await PaymentService.start(context, res.order!.id);
+      if (!mounted) return;
+      if (perr != null) toast(context, '$perr You can retry with "Pay now" on your order.');
+    }
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -111,34 +121,74 @@ class _CartScreenState extends State<CartScreen> {
                   Pill(
                       label: 'Pickup',
                       icon: Icons.shopping_bag_outlined,
-                      selected: _type == 'Pickup',
-                      onTap: () => setState(() => _type = 'Pickup')),
+                      selected: s.orderType == 'Pickup',
+                      onTap: () => s.setOrderType('Pickup')),
                   const SizedBox(width: 8),
                   Pill(
                       label: 'Dine-in',
                       icon: Icons.chair_alt_outlined,
-                      selected: _type == 'Dine-in',
-                      onTap: () => setState(() => _type = 'Dine-in')),
+                      selected: s.orderType == 'Dine-in',
+                      onTap: () => s.setOrderType('Dine-in')),
                 ]),
+                const SizedBox(height: 12),
+                AppCard(
+                  child: Row(children: [
+                    const Icon(Icons.storefront_outlined),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(s.hasBranch ? s.branchName : 'No outlet chosen',
+                            style: const TextStyle(fontWeight: FontWeight.w800)),
+                        Text(
+                            s.orderType == 'Dine-in'
+                                ? (s.tableNo.isEmpty ? 'Choose your table' : 'Dine-in · Table ${s.tableNo}')
+                                : 'Pickup at the counter',
+                            style: const TextStyle(color: Brand.grey, fontSize: 13)),
+                      ]),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => const OutletPickerScreen())),
+                      child: const Text('Change'),
+                    ),
+                  ]),
+                ),
                 const SizedBox(height: 20),
                 const Text('Payment', style: TextStyle(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   Pill(
-                      label: 'Cash at counter',
+                      label: kPayCash,
                       icon: Icons.payments_outlined,
-                      selected: _payment == 'Cash at counter',
-                      onTap: () => setState(() => _payment = 'Cash at counter')),
+                      selected: _payment == kPayCash,
+                      onTap: () => setState(() => _payment = kPayCash)),
                   Pill(
-                      label: 'QR at counter',
+                      label: kPayQr,
                       icon: Icons.qr_code_2,
-                      selected: _payment == 'QR at counter',
-                      onTap: () => setState(() => _payment = 'QR at counter')),
+                      selected: _payment == kPayQr,
+                      onTap: () => setState(() => _payment = kPayQr)),
                 ]),
                 const SizedBox(height: 8),
-                const Text(
-                  'You pay when you collect. Online and debit card payment are not available.',
-                  style: TextStyle(color: Brand.grey, fontSize: 12),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  if (kOnlinePaymentsEnabled) ...[
+                    Pill(
+                        label: kPayFpx,
+                        icon: Icons.account_balance_outlined,
+                        selected: _payment == kPayFpx,
+                        onTap: () => setState(() => _payment = kPayFpx)),
+                    Pill(
+                        label: kPayCard,
+                        icon: Icons.credit_card,
+                        selected: _payment == kPayCard,
+                        onTap: () => setState(() => _payment = kPayCard)),
+                  ],
+                ]),
+                const SizedBox(height: 8),
+                Text(
+                  isOnlinePayment(_payment)
+                      ? 'You will pay securely on the ToyyibPay page. Minimum RM 1.00.'
+                      : 'Cash and QR are paid at the counter.',
+                  style: const TextStyle(color: Brand.grey, fontSize: 12),
                 ),
                 const SizedBox(height: 20),
                 TextField(

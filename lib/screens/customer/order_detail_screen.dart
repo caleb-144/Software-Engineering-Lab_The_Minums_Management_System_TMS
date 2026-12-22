@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../models.dart';
+import '../../seed.dart';
+import '../../services/payment_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -139,7 +141,8 @@ class OrderDetailScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          _kv('Order type', o.type),
+          if (o.branchName.isNotEmpty) _kv('Outlet', o.branchName),
+          _kv('Order type', o.table.isEmpty ? o.type : '${o.type} · Table ${o.table}'),
           _kv('Payment method', o.payment),
           _kv('Payment status',
               o.paid ? 'Paid ${o.paidAt == null ? '' : fmtDateTime(o.paidAt!)}' : 'Unpaid'),
@@ -156,7 +159,21 @@ class OrderDetailScreen extends StatelessWidget {
             for (final l in _uniqueLines(o.lines)) _RateRow(orderId: o.id, line: l),
           ],
           const SizedBox(height: 24),
-          if (isCustomer && o.status == OrderStatus.pending)
+          if (isCustomer && !o.paid && isOnlinePayment(o.payment) && o.status.isActive) ...[
+            FilledButton.icon(
+              onPressed: () async {
+                final err = await PaymentService.start(context, o.id);
+                if (err != null && context.mounted) toast(context, err);
+              },
+              icon: const Icon(Icons.lock_outline),
+              label: Text('Pay now · ${money(o.total)}'),
+            ),
+            const SizedBox(height: 6),
+            const Text('After you pay, come back here. This page updates by itself.',
+                textAlign: TextAlign.center, style: TextStyle(color: Brand.grey, fontSize: 12)),
+            const SizedBox(height: 12),
+          ],
+          if (isCustomer && o.status == OrderStatus.pending && !o.paid)
             OutlinedButton(
               onPressed: () async {
                 final ok = await confirmDialog(context, 'Cancel this order?',

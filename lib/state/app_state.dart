@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models.dart';
 import '../seed.dart';
@@ -48,12 +49,25 @@ class AppState extends ChangeNotifier {
   List<CampusEvent> events = [];
   final List<CartLine> cart = [];
 
+  // ---- branches (outlets) ----------------------------------------------------------
+  List<Branch> branches = [];
+  String? _branchId; // the branch in view: customer's chosen outlet, staff's own, or the CEO's pick
+  String orderType = 'Pickup'; // 'Pickup' or 'Dine-in' (ZUS style)
+  String tableNo = ''; // dine-in table number, set by scanning the table QR code
+  int? requestedTab; // a deep link asks the customer app to open this tab (1 = Menu)
+  SharedPreferences? _prefs;
+  bool _branchesEmptyConfirmed = false;
+  bool _branchSeedChecked = false;
+  ({String branch, String table})? _pendingLink; // QR scanned before the branches loaded
+  final Map<String, ({int stock, int sold, bool off})> _stock = {};
+  final Map<String, ({int stock, int sold})> _legacy = {}; // old stock kept on menu/{id} (pre-branches)
+
   int _idCounter = 0;
   bool _menuSeedChecked = false;
   bool _menuEmptyConfirmed = false; // the SERVER (not the cache) said the menu is empty
 
   /// Live Firestore subscriptions. These three stay on for guests too.
-  static const _publicKeys = {'menu', 'reviews', 'events'};
+  static const _publicKeys = {'menu', 'reviews', 'events', 'branches', 'stock'};
   final Map<String, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>> _subs = {};
 
   FirebaseAuth get _auth => FirebaseAuth.instance;
@@ -72,9 +86,134 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  // ------------------------------------------------------------ roles + branch in view
+  bool get isCeo => user?.role == Role.ceo;
+  bool get isBranchManager => user?.role == Role.manager;
+
+  /// CEO or branch manager: may use the manager screens.
+  bool get isManagerRole => isCeo || isBranchManager;
+  bool get isCrew => user != null && user!.role != Role.customer;
+  bool get canEditMenu => isCeo;
+
+  List<Branch> get activeBranches => branches.where((b) => b.active).toList();
+
+  Branch? branchById(String id) {
+    for (final b in branches) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  /// The branch whose menu stock, orders and staff are shown right now ('' = none chosen yet).
+  String get branchId {
+    final u = user;
+    if (u != null && (u.role == Role.staff || u.role == Role.manager)) return u.branchId;
+    final id = _branchId ?? '';
+    return branchById(id) == null ? '' : id;
+  }
+
+  Branch? get branch => branchById(branchId);
+  String get branchName => branch?.name ?? '';
+  bool get hasBranch => branch != null;
+
+  /// Picks the outlet (customer) or switches the branch being managed (CEO).
+  /// Changing outlet empties the cart, because stock differs per branch (like ZUS).
+  void selectBranch(String id, {bool keepCart = false}) {
+    if (branchById(id) == null) return;
+    if (_branchId != id) {
+      if (!keepCart) cart.clear();
+      _branchId = id;
+      _stock.clear();
+      _listenStock();
+      _applyStock();
+    }
+    _prefs?.setString('branchId', id);
+    notifyListeners();
+  }
+
+  void setOrderType(String type) {
+    orderType = type;
+    if (type != 'Dine-in') tableNo = '';
+    _prefs?.setString('orderType', type);
+    notifyListeners();
+  }
+
+  void setTable(String t) {
+    tableNo = t.trim();
+    notifyListeners();
+  }
+
+  /// Called when a table QR code is scanned: opens the Menu for that branch in Dine-in mode.
+  void startTableOrder(String branch, String table) {
+    if (branches.isEmpty || branchById(branch) == null) {
+      _pendingLink = (branch: branch, table: table);
+      return;
+    }
+    _pendingLink = null;
+    selectBranch(branch);
+    tableNo = table.trim();
+    orderType = tableNo.isEmpty ? 'Pickup' : 'Dine-in';
+    requestedTab = 1;
+    notifyListeners();
+  }
+
+  void _applyPendingLink() {
+    final l = _pendingLink;
+    if (l != null && branchById(l.branch) != null) startTableOrder(l.branch, l.table);
+  }
+
+  void _initBranchContext() {
+    final u = user;
+    if (u != null && (u.role == Role.staff || u.role == Role.manager)) {
+      _branchId = u.branchId;
+    } else {
+      final saved = _prefs?.getString('branchId');
+      if (_branchId == null && saved != null && saved.isNotEmpty) _branchId = saved;
+    }
+    _listenStock();
+  }
+
+  void _listenStock() {
+    final id = branchId;
+    if (id.isEmpty) {
+      _subs.remove('stock')?.cancel();
+      _stock.clear();
+      _applyStock();
+      return;
+    }
+    _listen('stock', _db.collection('stock').where('branchId', isEqualTo: id), (snap) {
+      _stock.clear();
+      for (final d in snap.docs) {
+        final j = d.data();
+        final item = (j['itemId'] ?? '') as String;
+        if (item.isEmpty) continue;
+        _stock[item] = (
+          stock: (j['stock'] as num?)?.toInt() ?? 0,
+          sold: (j['sold'] as num?)?.toInt() ?? 0,
+          off: (j['off'] ?? false) as bool,
+        );
+      }
+      _applyStock();
+    });
+  }
+
+  /// Puts the stock of the branch in view onto the shared menu items.
+  void _applyStock() {
+    for (final m in menu) {
+      final v = _stock[m.id];
+      m.stock = v?.stock ?? 0;
+      m.sold = v?.sold ?? 0;
+      m.branchOff = v?.off ?? false;
+    }
+  }
+
   // ------------------------------------------------------------ lifecycle
   Future<void> init({bool useFirebase = true}) async {
     firebaseReady = useFirebase;
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      orderType = _prefs?.getString('orderType') ?? 'Pickup';
+    } catch (_) {}
     if (useFirebase) {
       _startPublicListeners();
       await _restoreSession();
@@ -201,14 +340,15 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Customers are signed in straight away. Staff accounts are created as `pending` and the
-  /// person is signed out again until the manager approves.
+  /// Customers are signed in straight away. Staff accounts are created as `pending` for ONE branch and the
+  /// person is signed out again until that branch's manager (or the CEO) approves.
   Future<({String? error, bool pendingApproval})> signUp({
     required String name,
     required String email,
     required String phone,
     required String password,
     required bool asStaff,
+    String staffBranchId = '',
   }) async {
     ({String? error, bool pendingApproval}) fail(String m) => (error: m, pendingApproval: false);
     if (!firebaseReady) return fail(_offlineMsg);
@@ -217,6 +357,7 @@ class AppState extends ChangeNotifier {
     if (emailError != null) return fail(emailError);
     final pwError = Validators.password(password);
     if (pwError != null) return fail(pwError);
+    if (asStaff && staffBranchId.isEmpty) return fail('Choose the branch you work at');
 
     final e = email.trim().toLowerCase();
     try {
@@ -227,6 +368,7 @@ class AppState extends ChangeNotifier {
         email: e,
         role: asStaff ? Role.staff : Role.customer,
         phone: phone.trim(),
+        branchId: asStaff ? staffBranchId : '',
         status: asStaff ? AccountStatus.pending : AccountStatus.approved,
       );
       try {
@@ -313,6 +455,8 @@ class AppState extends ChangeNotifier {
     orders = [];
     stockTxns = [];
     messages = [];
+    _branchId = null;
+    _initBranchContext();
     notifyListeners();
     try {
       await _auth.signOut();
@@ -356,8 +500,31 @@ class AppState extends ChangeNotifier {
           final c = rank(a).compareTo(rank(b));
           return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
         });
+      _legacy.clear();
+      for (final m in menu) {
+        _legacy[m.id] = (stock: m.stock, sold: m.sold); // old pre-branch counters, used once to migrate
+      }
+      _applyStock();
       _menuEmptyConfirmed = snap.docs.isEmpty && !snap.metadata.isFromCache;
       if (_menuEmptyConfirmed) _maybeSeedMenu();
+      _maybeSeedBranches();
+    });
+    _listen('branches', _db.collection('branches'), (snap) {
+      branches = _parse(snap, Branch.fromJson)
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _branchesEmptyConfirmed = snap.docs.isEmpty && !snap.metadata.isFromCache;
+      // a cafe with ONE branch needs no outlet picker
+      final active = activeBranches;
+      if (!isCrew && branchId.isEmpty && active.length == 1) {
+        _branchId = active.first.id;
+        _listenStock();
+      }
+      if (isCeo && branchId.isEmpty && branches.isNotEmpty) {
+        _branchId = branches.first.id;
+        _listenStock();
+      }
+      _maybeSeedBranches();
+      _applyPendingLink();
     });
     _listen('reviews', _db.collection('reviews'), (snap) {
       reviews = _parse(snap, Review.fromJson)..sort((a, b) => b.at.compareTo(a.at));
@@ -369,7 +536,7 @@ class AppState extends ChangeNotifier {
 
   /// The very first time the manager logs in and the menu is empty, load the starting menu.
   void _maybeSeedMenu() {
-    if (_menuSeedChecked || !_isManager || !_menuEmptyConfirmed) return;
+    if (_menuSeedChecked || !isCeo || !_menuEmptyConfirmed) return;
     _menuSeedChecked = true;
     final batch = _db.batch();
     for (final m in seedMenu()) {
@@ -382,6 +549,7 @@ class AppState extends ChangeNotifier {
     _stopListeners();
     final u = user;
     if (u == null) return;
+    _initBranchContext();
     if (u.role == Role.customer) {
       _listen('orders', _db.collection('orders').where('customerId', isEqualTo: u.id), (snap) {
         orders = _parse(snap, Order.fromJson)..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -392,26 +560,53 @@ class AppState extends ChangeNotifier {
       });
       return;
     }
-    // staff and manager
-    _listen('orders', _db.collection('orders').orderBy('createdAt', descending: true).limit(300),
-        (snap) {
-      orders = _parse(snap, Order.fromJson);
-    });
-    _listen('stockTxns', _db.collection('stockTxns').orderBy('at', descending: true).limit(200),
-        (snap) {
-      stockTxns = _parse(snap, StockTxn.fromJson);
-    });
-    if (u.role == Role.manager) {
+    // staff, branch manager and CEO
+    final bid = u.branchId;
+    if (u.role == Role.ceo) {
       _maybeSeedMenu();
+      _maybeSeedBranches();
+      _listen('orders', _db.collection('orders').orderBy('createdAt', descending: true).limit(600),
+          (snap) {
+        orders = _parse(snap, Order.fromJson);
+      });
+      _listen('stockTxns', _db.collection('stockTxns').orderBy('at', descending: true).limit(300),
+          (snap) {
+        stockTxns = _parse(snap, StockTxn.fromJson);
+      });
       _listen('messages', _db.collection('messages'), (snap) {
         messages = _parse(snap, ChatMessage.fromJson)..sort((a, b) => a.at.compareTo(b.at));
       });
-      _listen('staff', _db.collection('users').where('role', isEqualTo: 'staff'), (snap) {
+      _listen('staff', _db.collection('users').where('role', whereIn: ['staff', 'manager']),
+          (snap) {
         staffAccounts = snap.docs.map((d) => AppUser.fromMap(d.id, d.data())).toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       });
       _listen('attendance',
-          _db.collection('attendance').orderBy('checkIn', descending: true).limit(300),
+          _db.collection('attendance').orderBy('checkIn', descending: true).limit(400),
+          _onAttendance);
+      return;
+    }
+    if (bid.isEmpty) return; // staff / manager not assigned to a branch yet
+    _listen('orders', _db.collection('orders').where('branchId', isEqualTo: bid), (snap) {
+      orders = _parse(snap, Order.fromJson)..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    });
+    _listen('stockTxns', _db.collection('stockTxns').where('branchId', isEqualTo: bid), (snap) {
+      stockTxns = _parse(snap, StockTxn.fromJson)..sort((a, b) => b.at.compareTo(a.at));
+    });
+    if (u.role == Role.manager) {
+      _listen('messages', _db.collection('messages').where('branchId', isEqualTo: bid), (snap) {
+        messages = _parse(snap, ChatMessage.fromJson)..sort((a, b) => a.at.compareTo(b.at));
+      });
+      _listen(
+          'staff',
+          _db
+              .collection('users')
+              .where('branchId', isEqualTo: bid)
+              .where('role', isEqualTo: 'staff'), (snap) {
+        staffAccounts = snap.docs.map((d) => AppUser.fromMap(d.id, d.data())).toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      });
+      _listen('attendance', _db.collection('attendance').where('branchId', isEqualTo: bid),
           _onAttendance);
     } else {
       _listen('attendance', _db.collection('attendance').where('staffId', isEqualTo: u.id),
@@ -437,6 +632,7 @@ class AppState extends ChangeNotifier {
         staffName: (j['staffName'] ?? '') as String,
         checkIn: _ts(j['checkIn']),
         checkOut: j['checkOut'] == null ? null : _ts(j['checkOut']),
+        branchId: (j['branchId'] ?? '') as String,
       );
     }).toList()
       ..sort((a, b) => b.checkIn.compareTo(a.checkIn));
@@ -444,19 +640,24 @@ class AppState extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------ staff approval (manager only)
-  bool get _isManager => user?.role == Role.manager;
+  bool get _isManager => isManagerRole;
+
+  /// Staff / managers of the branch in view (the CEO sees all of them via [staffAccounts]).
+  List<AppUser> get branchStaffAccounts =>
+      isCeo ? staffAccounts.where((u) => u.branchId == branchId).toList() : staffAccounts;
 
   List<AppUser> get pendingStaff =>
-      staffAccounts.where((u) => u.status == AccountStatus.pending).toList();
+      branchStaffAccounts.where((u) => u.status == AccountStatus.pending).toList();
 
-  List<AppUser> get staffUsers =>
-      staffAccounts.where((u) => u.status == AccountStatus.approved).toList();
+  List<AppUser> get staffUsers => branchStaffAccounts
+      .where((u) => u.status == AccountStatus.approved && u.role == Role.staff)
+      .toList();
 
   Future<String?> approveStaff(String id) => _setStaffStatus(id, AccountStatus.approved);
   Future<String?> rejectStaff(String id) => _setStaffStatus(id, AccountStatus.rejected);
 
   Future<String?> _setStaffStatus(String id, AccountStatus status) async {
-    if (!_isManager) return 'Only the manager can do this';
+    if (!_isManager) return 'Only a manager can do this';
     try {
       await _db.collection('users').doc(id).update({'status': status.name});
       return null;
@@ -513,6 +714,7 @@ class AppState extends ChangeNotifier {
         'staffName': u.name,
         'checkIn': Timestamp.now(),
         'checkOut': null,
+        'branchId': u.branchId,
       }).timeout(const Duration(seconds: 10));
       return null;
     } on TimeoutException {
@@ -543,6 +745,10 @@ class AppState extends ChangeNotifier {
   List<AttendanceRecord> recordsFor(String staffId) =>
       attendance.where((r) => r.staffId == staffId).toList();
 
+  /// Check-ins of the branch in view.
+  List<AttendanceRecord> get branchAttendance =>
+      isCeo ? attendance.where((r) => r.branchId == branchId).toList() : attendance;
+
   Duration hoursThisWeek(String staffId) {
     final now = DateTime.now();
     final start =
@@ -563,29 +769,38 @@ class AppState extends ChangeNotifier {
   List<MenuItem> itemsIn(String category) =>
       menu.where((m) => m.category == category).toList();
 
-  /// Edits name, price, photo, category, availability. (Stock changes only through
-  /// [recordStock] so the stock history stays correct.)
+  String _sid(String itemId, [String? branch]) => '${branch ?? branchId}_$itemId';
+
+  /// CEO: edits name, price, photo, category (global for all branches). Stock changes only
+  /// through [recordStock] so each branch's stock history stays correct.
   void saveItem(MenuItem item) {
+    if (!canEditMenu) return;
     _fire(_db.collection('menu').doc(item.id).set(item.toDoc(), SetOptions(merge: true)));
   }
 
-  /// Adds a brand-new menu item with its opening stock.
+  /// CEO: adds a brand-new menu item to ALL branches, each with the opening stock.
   void createItem(MenuItem item) {
+    if (!canEditMenu) return;
     final u = user;
     final batch = _db.batch();
     batch.set(_db.collection('menu').doc(item.id), item.toJson());
-    if (item.stock > 0) {
-      final t = StockTxn(
-        id: _newId('t'),
-        itemId: item.id,
-        itemName: item.name,
-        isIn: true,
-        qty: item.stock,
-        reason: 'Opening stock',
-        byName: u?.name ?? 'Manager',
-        at: DateTime.now(),
-      );
-      batch.set(_db.collection('stockTxns').doc(t.id), t.toJson());
+    for (final b in branches) {
+      batch.set(_db.collection('stock').doc(_sid(item.id, b.id)),
+          {'branchId': b.id, 'itemId': item.id, 'stock': item.stock, 'sold': 0, 'off': false});
+      if (item.stock > 0) {
+        final t = StockTxn(
+          id: _newId('t'),
+          itemId: item.id,
+          itemName: item.name,
+          isIn: true,
+          qty: item.stock,
+          reason: 'Opening stock',
+          byName: u?.name ?? 'CEO',
+          at: DateTime.now(),
+          branchId: b.id,
+        );
+        batch.set(_db.collection('stockTxns').doc(t.id), t.toJson());
+      }
     }
     _fire(batch.commit());
   }
@@ -593,59 +808,35 @@ class AppState extends ChangeNotifier {
   String newItemId() => _newId('m');
 
   void deleteItem(String id) {
+    if (!canEditMenu) return;
     cart.removeWhere((l) => l.itemId == id);
-    _fire(_db.collection('menu').doc(id).delete());
+    final batch = _db.batch();
+    batch.delete(_db.collection('menu').doc(id));
+    for (final b in branches) {
+      batch.delete(_db.collection('stock').doc(_sid(id, b.id)));
+    }
+    _fire(batch.commit());
     notifyListeners();
   }
 
+  /// Switches an item on/off for the BRANCH in view (a manager controls only their own branch).
   void setAvailable(String id, bool value) {
     final m = itemById(id);
-    if (m == null) return;
-    m.available = value;
+    if (m == null || branchId.isEmpty) return;
+    m.branchOff = !value;
+    _stock[id] = (stock: m.stock, sold: m.sold, off: !value);
     notifyListeners();
-    _fire(_db.collection('menu').doc(id).update({'available': value}));
+    _fire(_db.collection('stock').doc(_sid(id)).set(
+        {'branchId': branchId, 'itemId': id, 'off': !value}, SetOptions(merge: true)));
   }
 
-  /// Brings every item that has fewer than [kDefaultStock] (10) units up to 10 and logs it in the
-  /// stock history. Returns how many items were topped up.
-  int topUpToDefault() {
-    final u = user;
-    if (u == null || u.role == Role.customer) return 0;
-    final batch = _db.batch();
-    var n = 0;
-    for (final m in menu) {
-      if (m.stock >= kDefaultStock) continue;
-      final add = kDefaultStock - m.stock;
-      batch.update(_db.collection('menu').doc(m.id), {'stock': FieldValue.increment(add)});
-      final t = StockTxn(
-        id: _newId('t'),
-        itemId: m.id,
-        itemName: m.name,
-        isIn: true,
-        qty: add,
-        reason: 'Top up to $kDefaultStock',
-        byName: u.name,
-        at: DateTime.now(),
-      );
-      batch.set(_db.collection('stockTxns').doc(t.id), t.toJson());
-      m.stock = kDefaultStock;
-      n++;
-    }
-    if (n == 0) return 0;
-    notifyListeners();
-    _fire(batch.commit());
-    return n;
-  }
-
-  /// Manager: brings the database in line with THE MINUM'S 2026 menu.
-  ///  * adds items that are missing (stock starts at 10),
-  ///  * updates name, category, price and options of items that already exist, but KEEPS their stock,
-  ///    sold count, photos and "listed" switch,
+  /// CEO: brings the shared menu in line with THE MINUM'S 2026 menu.
+  ///  * adds items that are missing (every branch starts them at 10),
+  ///  * updates name, category, price and options of existing items (stock is KEPT),
   ///  * removes old starter items that are no longer on the menu.
-  /// Items you created yourself in the app are never touched.
   /// Returns how many items were (added, updated, removed).
   ({int added, int updated, int removed}) loadOfficialMenu() {
-    if (user?.role != Role.manager) return (added: 0, updated: 0, removed: 0);
+    if (!isCeo) return (added: 0, updated: 0, removed: 0);
     final have = {for (final m in menu) m.id: m};
     final wanted = seedMenu();
     final wantedIds = {for (final m in wanted) m.id};
@@ -668,6 +859,15 @@ class AppState extends ChangeNotifier {
         updated++;
       } else {
         batch.set(ref, m.toJson());
+        for (final b in branches) {
+          batch.set(_db.collection('stock').doc(_sid(m.id, b.id)), {
+            'branchId': b.id,
+            'itemId': m.id,
+            'stock': kStartingStock,
+            'sold': 0,
+            'off': false
+          });
+        }
         added++;
       }
     }
@@ -675,11 +875,144 @@ class AppState extends ChangeNotifier {
     for (final id in have.keys) {
       if (starter.hasMatch(id) && !wantedIds.contains(id)) {
         batch.delete(_db.collection('menu').doc(id));
+        for (final b in branches) {
+          batch.delete(_db.collection('stock').doc(_sid(id, b.id)));
+        }
         removed++;
       }
     }
     _fire(batch.commit());
     return (added: added, updated: updated, removed: removed);
+  }
+
+  // ------------------------------------------------------------ branch administration (CEO)
+  /// First start after the upgrade: creates the "Main" branch from the old single-shop data.
+  void _maybeSeedBranches() {
+    if (_branchSeedChecked || !isCeo || !_branchesEmptyConfirmed || menu.isEmpty) return;
+    _branchSeedChecked = true;
+    migrateMainBranch();
+  }
+
+  Future<void> migrateMainBranch() async {
+    if (!isCeo) return;
+    const id = 'main';
+    final batch = _db.batch();
+    batch.set(_db.collection('branches').doc(id), Branch(id: id, name: "THE MINUM'S Main").toJson());
+    for (final m in menu) {
+      final old = _legacy[m.id];
+      batch.set(_db.collection('stock').doc(_sid(m.id, id)), {
+        'branchId': id,
+        'itemId': m.id,
+        'stock': old?.stock ?? kStartingStock,
+        'sold': old?.sold ?? 0,
+        'off': false,
+      });
+    }
+    await _commitSafe(batch);
+    await adoptLegacyData(id);
+  }
+
+  /// Gives old orders, stock history, messages, attendance and staff (made before branches
+  /// existed) to [branch], so nothing is lost.
+  Future<String?> adoptLegacyData(String branch) async {
+    if (!isCeo) return 'Only the CEO can do this';
+    try {
+      final writes = <(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>[];
+      for (final o in orders.where((o) => o.branchId.isEmpty)) {
+        writes.add((_db.collection('orders').doc(o.id), {'branchId': branch, 'branchName': branchById(branch)?.name ?? ''}));
+      }
+      for (final t in stockTxns.where((t) => t.branchId.isEmpty)) {
+        // stockTxns are immutable by rule; they stay unassigned (history only)
+        debugPrint('legacy stock txn ${t.id} left as is');
+      }
+      for (final m in messages.where((m) => m.branchId.isEmpty)) {
+        writes.add((_db.collection('messages').doc(m.id), {'branchId': branch}));
+      }
+      for (final r in attendance.where((r) => r.branchId.isEmpty)) {
+        writes.add((_db.collection('attendance').doc(r.id), {'branchId': branch}));
+      }
+      for (final u in staffAccounts.where((u) => u.branchId.isEmpty && u.role != Role.ceo)) {
+        writes.add((_db.collection('users').doc(u.id), {'branchId': branch}));
+      }
+      for (var i = 0; i < writes.length; i += 400) {
+        final b = _db.batch();
+        for (final w in writes.skip(i).take(400)) {
+          b.update(w.$1, w.$2);
+        }
+        await b.commit();
+      }
+      return null;
+    } catch (e) {
+      debugPrint('adoptLegacyData: $e');
+      return 'Could not move the old data: $e';
+    }
+  }
+
+  Future<void> _commitSafe(WriteBatch b) async {
+    try {
+      await b.commit().timeout(const Duration(seconds: 15));
+    } catch (e) {
+      debugPrint('commit failed: $e');
+    }
+  }
+
+  /// CEO: opens a new branch. Every menu item starts with [kStartingStock] there.
+  Future<String?> saveBranch(Branch b, {bool isNew = false}) async {
+    if (!isCeo) return 'Only the CEO can manage branches';
+    if (b.name.trim().isEmpty) return 'Give the branch a name';
+    try {
+      final batch = _db.batch();
+      batch.set(_db.collection('branches').doc(b.id), b.toJson());
+      if (isNew) {
+        for (final m in menu) {
+          batch.set(_db.collection('stock').doc(_sid(m.id, b.id)), {
+            'branchId': b.id,
+            'itemId': m.id,
+            'stock': kStartingStock,
+            'sold': 0,
+            'off': false,
+          });
+        }
+      }
+      await batch.commit().timeout(const Duration(seconds: 15));
+      return null;
+    } catch (e) {
+      return 'Could not save the branch: $e';
+    }
+  }
+
+  String newBranchId(String name) {
+    final slug = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');
+    return slug.isEmpty ? _newId('b') : '$slug-${DateTime.now().millisecondsSinceEpoch % 10000}';
+  }
+
+  /// CEO: appoints a person as manager / staff of a branch (or back to customer).
+  /// Find them by e-mail; they must have signed up in the app first.
+  Future<String?> assignRole(String email, Role role, String branch) async {
+    if (!isCeo) return 'Only the CEO can do this';
+    if (role == Role.ceo) return 'Set the CEO role in the Firebase console';
+    if ((role == Role.manager || role == Role.staff) && branchById(branch) == null) {
+      return 'Choose a branch';
+    }
+    try {
+      final q = await _db
+          .collection('users')
+          .where('email', isEqualTo: email.trim().toLowerCase())
+          .limit(1)
+          .get()
+          .timeout(const Duration(seconds: 12));
+      if (q.docs.isEmpty) return 'No account with that e-mail. Ask them to sign up first.';
+      final d = q.docs.first;
+      if (d.data()['role'] == 'ceo') return 'That is the CEO account';
+      await d.reference.update({
+        'role': role.name,
+        'branchId': role == Role.customer ? '' : branch,
+        'status': 'approved',
+      }).timeout(const Duration(seconds: 12));
+      return null;
+    } catch (e) {
+      return 'Could not update the account: $e';
+    }
   }
 
   List<MenuItem> get lowStockItems =>
@@ -801,6 +1134,14 @@ class AppState extends ChangeNotifier {
     String note = '',
   }) async {
     final u = user;
+    final bid = branchId;
+    if (bid.isEmpty) return (order: null, error: 'Choose an outlet first');
+    final br = branch!;
+    if (!br.active) return (order: null, error: '${br.name} is closed right now');
+    if (type == 'Dine-in' && tableNo.isEmpty) {
+      return (order: null, error: 'Enter your table number for Dine-in');
+    }
+    final table = type == 'Dine-in' ? tableNo : '';
     if (u == null) return (order: null, error: 'Please log in to place your order');
     if (cart.isEmpty) return (order: null, error: 'Your cart is empty');
     if (!firebaseReady) return (order: null, error: _offlineMsg);
@@ -832,6 +1173,8 @@ class AppState extends ChangeNotifier {
     }
 
     final discount = cartDiscount;
+    final before = <String, int>{};
+    orderDiag = null;
     final orderRef = _db.collection('orders').doc();
     final counterRef = _db.collection('meta').doc('counters');
     final now = DateTime.now();
@@ -841,19 +1184,19 @@ class AppState extends ChangeNotifier {
         final counter = await tx.get(counterRef);
         final fresh = <String, DocumentSnapshot<Map<String, dynamic>>>{};
         for (final id in need.keys) {
-          fresh[id] = await tx.get(_db.collection('menu').doc(id));
+          fresh[id] = await tx.get(_db.collection('stock').doc(_sid(id, bid)));
         }
         for (final e in need.entries) {
           final d = fresh[e.key]!;
           final data = d.data();
-          if (!d.exists || data == null || data['available'] == false) {
-            throw _OrderProblem('${itemById(e.key)?.name ?? 'An item'} is no longer available');
+          final nm = itemById(e.key)?.name ?? 'An item';
+          if (!d.exists || data == null || data['off'] == true) {
+            throw _OrderProblem('$nm is not available at ${br.name}');
           }
           final stock = (data['stock'] as num?)?.toInt() ?? 0;
+          before[e.key] = stock;
           if (stock < e.value) {
-            throw _OrderProblem(stock <= 0
-                ? '${data['name']} just sold out'
-                : 'Only $stock left for ${data['name']}');
+            throw _OrderProblem(stock <= 0 ? '$nm just sold out' : 'Only $stock left for $nm');
           }
         }
         // then writes
@@ -864,7 +1207,7 @@ class AppState extends ChangeNotifier {
           tx.set(counterRef, {'orderSeq': next});
         }
         for (final e in need.entries) {
-          tx.update(_db.collection('menu').doc(e.key), {
+          tx.update(_db.collection('stock').doc(_sid(e.key, bid)), {
             'stock': FieldValue.increment(-e.value),
             'sold': FieldValue.increment(e.value),
           });
@@ -877,6 +1220,7 @@ class AppState extends ChangeNotifier {
             reason: 'Order #$next',
             byName: 'System',
             at: now,
+            branchId: bid,
           );
           tx.set(_db.collection('stockTxns').doc(t.id), t.toJson());
         }
@@ -891,11 +1235,15 @@ class AppState extends ChangeNotifier {
           note: note.trim(),
           discount: discount,
           createdAt: now,
+          branchId: bid,
+          branchName: br.name,
+          table: table,
         );
         tx.set(orderRef, order.toJson());
         return next;
       }).timeout(const Duration(seconds: 15));
 
+      await _verifyStock(need, before);
       cart.clear();
       final order = Order(
         id: orderRef.id,
@@ -908,6 +1256,9 @@ class AppState extends ChangeNotifier {
         note: note.trim(),
         discount: discount,
         createdAt: now,
+        branchId: bid,
+        branchName: br.name,
+        table: table,
       );
       // show it immediately; the live listener replaces it with the stored copy
       if (orderById(order.id) == null) orders.insert(0, order);
@@ -923,6 +1274,41 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('Order failed: $e');
       return (order: null, error: 'Could not place the order. Please try again.');
+    }
+  }
+
+  /// Message set when the database stock does not match what the order should have produced.
+  String? orderDiag;
+
+  /// The Firebase project this app is talking to (must match the one open in the console).
+  String get projectId {
+    try {
+      return _db.app.options.projectId;
+    } catch (_) {
+      return '-';
+    }
+  }
+
+  /// Reads the ordered items back from the server and checks the stock really went down.
+  Future<void> _verifyStock(Map<String, int> need, Map<String, int> before) async {
+    try {
+      for (final e in need.entries) {
+        final d = await _db
+            .collection('stock')
+            .doc(_sid(e.key))
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 6));
+        final now = (d.data()?['stock'] as num?)?.toInt();
+        final want = (before[e.key] ?? 0) - e.value;
+        debugPrint('Stock check ${e.key}: before=${before[e.key]} ordered=${e.value} '
+            'database=$now project=$projectId');
+        if (now != want) {
+          orderDiag = 'Stock check: ${itemById(e.key)?.name ?? e.key} should be $want '
+              'but the database says $now (project $projectId).';
+        }
+      }
+    } catch (e) {
+      debugPrint('Stock check skipped: $e');
     }
   }
 
@@ -949,6 +1335,9 @@ class AppState extends ChangeNotifier {
   String? cancelOrder(String id) {
     final o = orderById(id);
     if (o == null) return 'Order not found';
+    if (o.paid && isOnlinePayment(o.payment)) {
+      return 'Paid online. Please ask the outlet for a refund.';
+    }
     if (!o.status.isActive || o.status == OrderStatus.ready && o.paid) {
       return 'This order can no longer be cancelled';
     }
@@ -962,7 +1351,8 @@ class AppState extends ChangeNotifier {
     for (final e in back.entries) {
       final m = itemById(e.key);
       if (m == null) continue; // item was deleted from the menu
-      batch.update(_db.collection('menu').doc(e.key), {
+      final ob = o.branchId.isEmpty ? branchId : o.branchId;
+      batch.update(_db.collection('stock').doc(_sid(e.key, ob)), {
         'stock': FieldValue.increment(e.value),
         'sold': FieldValue.increment(-e.value),
       });
@@ -975,12 +1365,37 @@ class AppState extends ChangeNotifier {
         reason: 'Cancelled order #${o.number}',
         byName: user?.name ?? 'System',
         at: DateTime.now(),
+        branchId: o.branchId.isEmpty ? branchId : o.branchId,
       );
       batch.set(_db.collection('stockTxns').doc(t.id), t.toJson());
     }
     notifyListeners();
     _fire(batch.commit());
     return null;
+  }
+
+  /// DEMO payment: marks the customer's own online order as paid (needs meta/settings.demoPayments = true).
+  Future<String?> demoPay(String id) async {
+    final o = orderById(id);
+    if (o == null) return 'Order not found';
+    try {
+      final now = DateTime.now();
+      await _db.collection('orders').doc(id).update({
+        'paid': true,
+        'paidAt': now.toIso8601String(),
+      }).timeout(const Duration(seconds: 12));
+      o.paid = true;
+      o.paidAt = now;
+      notifyListeners();
+      return null;
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        return 'Demo payments are switched off. In Firestore create meta > settings with demoPayments = true.';
+      }
+      return 'Could not complete the demo payment (${e.code}).';
+    } catch (_) {
+      return 'No connection. Please try again.';
+    }
   }
 
   void markPaid(String id) {
@@ -1012,13 +1427,21 @@ class AppState extends ChangeNotifier {
       reason: reason.trim().isEmpty ? (isIn ? 'Restock' : 'Stock out') : reason.trim(),
       byName: u.name,
       at: DateTime.now(),
+      branchId: branchId,
     );
+    if (branchId.isEmpty) return 'No branch selected';
     final batch = _db.batch();
-    batch.update(_db.collection('menu').doc(m.id), {
-      'stock': FieldValue.increment(isIn ? qty : -qty),
-    });
+    batch.set(
+        _db.collection('stock').doc(_sid(m.id)),
+        {
+          'branchId': branchId,
+          'itemId': m.id,
+          'stock': FieldValue.increment(isIn ? qty : -qty),
+        },
+        SetOptions(merge: true));
     batch.set(_db.collection('stockTxns').doc(t.id), t.toJson());
     m.stock += isIn ? qty : -qty; // show it at once; the live listener confirms it
+    _stock[m.id] = (stock: m.stock, sold: m.sold, off: m.branchOff);
     notifyListeners();
     _fire(batch.commit());
     return null;
@@ -1042,6 +1465,7 @@ class AppState extends ChangeNotifier {
       fromManager: false,
       viaBot: viaBot,
       at: DateTime.now(),
+      branchId: branchId,
     );
     messages.add(msg);
     notifyListeners();
@@ -1062,15 +1486,20 @@ class AppState extends ChangeNotifier {
       text: text.trim(),
       fromManager: true,
       at: DateTime.now(),
+      branchId: branchId,
     );
     messages.add(msg);
     notifyListeners();
     _fire(_db.collection('messages').doc(msg.id).set(msg.toJson()));
   }
 
+  /// Messages of the branch in view (the CEO's list holds every branch).
+  List<ChatMessage> get branchMessages =>
+      isCeo ? messages.where((m) => m.branchId == branchId).toList() : messages;
+
   List<ThreadSummary> get threads {
     final map = <String, ChatMessage>{};
-    for (final m in messages) {
+    for (final m in branchMessages) {
       map[m.customerId] = m; // later messages overwrite earlier ones
     }
     final list = map.entries
@@ -1187,23 +1616,42 @@ class AppState extends ChangeNotifier {
     return d.year == n.year && d.month == n.month && d.day == n.day;
   }
 
-  double get todaySales => orders
+  /// Orders / stock history of the branch in view (the CEO's raw lists hold all branches).
+  List<Order> get branchOrders =>
+      isCeo ? orders.where((o) => o.branchId == branchId).toList() : orders;
+
+  List<StockTxn> get branchStockTxns =>
+      isCeo ? stockTxns.where((t) => t.branchId == branchId).toList() : stockTxns;
+
+  /// CEO overview: totals per branch (paid sales today, active orders).
+  double salesTodayOf(String branch) => orders
+      .where((o) => o.branchId == branch && o.paid && o.paidAt != null && _isToday(o.paidAt!))
+      .fold(0.0, (s, o) => s + o.total);
+
+  int activeCountOf(String branch) =>
+      orders.where((o) => o.branchId == branch && o.status.isActive).length;
+
+  double get companySalesToday => orders
+      .where((o) => o.paid && o.paidAt != null && _isToday(o.paidAt!))
+      .fold(0.0, (s, o) => s + o.total);
+
+  double get todaySales => branchOrders
       .where((o) => o.paid && o.paidAt != null && _isToday(o.paidAt!))
       .fold(0.0, (s, o) => s + o.total);
 
   double get allTimeSales =>
-      orders.where((o) => o.paid).fold(0.0, (s, o) => s + o.total);
+      branchOrders.where((o) => o.paid).fold(0.0, (s, o) => s + o.total);
 
-  int get todayOrderCount => orders
+  int get todayOrderCount => branchOrders
       .where((o) => _isToday(o.createdAt) && o.status != OrderStatus.cancelled)
       .length;
 
   List<Order> get activeOrders =>
-      orders.where((o) => o.status.isActive).toList();
+      branchOrders.where((o) => o.status.isActive).toList();
 
   List<MapEntry<String, int>> topSellers([int n = 5]) {
     final counts = <String, int>{};
-    for (final o in orders) {
+    for (final o in branchOrders) {
       if (o.status == OrderStatus.cancelled) continue;
       for (final l in o.lines) {
         counts[l.name] = (counts[l.name] ?? 0) + l.qty;
@@ -1215,5 +1663,5 @@ class AppState extends ChangeNotifier {
   }
 
   List<AttendanceRecord> get onShiftNow =>
-      attendance.where((r) => r.isOpen).toList();
+      branchAttendance.where((r) => r.isOpen).toList();
 }

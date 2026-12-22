@@ -108,8 +108,8 @@ because every customer's phone downloads the photos with the menu.
    to see just those, plus the category chips and search.
 2. Tap an item -> choose +10 / +20 / +50 (or type a number) -> Confirm. It saves to Firestore and to **Stock history**
    (clock icon) with who did it and when.
-3. Items you already had in Firestore keep their old numbers. To bring everything up to 10 in one go,
-   tap the box icon at the top right of Inventory -> **Top up**. Items below 10 are raised to 10 and logged.
+3. Items you already had in Firestore keep their old numbers. New items start at 10 (editable when you add the item).
+   There is no minimum and nothing is topped up automatically; an item is marked **Low stock** at 5 or fewer.
 4. Petrus's **Dashboard** also lists the low-stock items.
 5. In the Firebase console you can watch it live: **Firestore -> Data -> menu -> (item)** shows `stock` and `sold`;
    **stockTxns** is the history.
@@ -162,7 +162,7 @@ Without a key the chatbox still works with the offline menu matcher, so nothing 
 ### Part 1 - Create the key (free, no card)
 1. Open **aistudio.google.com/apikey** and sign in with your Google account.
 2. Click **Create API key**. If asked, choose **Create API key in new project** (a Google Cloud project is made for you).
-3. Copy the key (it starts with `AIza...`). Keep it private, like a password.
+3. Copy the key (it starts with `AIza...` or, on newer accounts, `AQ.`). Keep it private, like a password. Never put it in a public GitHub repo.
 4. Do NOT add billing to that project. The free tier needs no card; adding billing turns on paid use.
 Free tier limits (per project, checked in 2026): about 10 requests per minute and 500 per day for Gemini 3.5 Flash-Lite.
 All customers share this, so if it runs out the chatbox quietly uses the offline menu answers until the next day.
@@ -251,3 +251,60 @@ Thai Tea, Air Balang, Other Drinks, Dip & Drizzle, Seoul Bites, Additional (126 
 - **Reorder:** Home -> *Your last order* -> Reorder puts the same items and options back in the cart (sold-out items are skipped).
 - **Account:** Edit Profile, Orders, Help Centre, Feedback (goes to the manager inbox), Settings (password reset email),
   Terms & Conditions and Privacy Notice (sample text - please review with the shop owner).
+
+## If the AI assistant does not answer (v1.10.3)
+Under a fallback answer the assistant now prints why, in small grey text: "Menu assistant - AI not used: ...".
+- *no Gemini key set* -> paste the key in `lib/config/gemini_config.dart`, stop the app and run again.
+- *Gemini API 401 / ACCESS_TOKEN_TYPE_UNSUPPORTED* -> Google's newer `AQ.` keys are rejected on some accounts. Create a new key in
+  AI Studio (or in Google Cloud -> APIs & Services -> Credentials -> Create credentials -> API key, restricted to the
+  Generative Language API) and try that.
+- *Gemini API 404* -> the model name is wrong. Change `kGeminiModel`.
+- *Gemini API 429* -> free limit reached, wait a minute.
+
+
+---
+
+# V2.0 - Branches, outlet map and table QR codes
+
+## 1. Publish the new rules (required)
+Firebase console > Firestore Database > Rules > paste `firestore.rules` > Publish.
+
+## 2. Make Petrus the CEO
+Firestore Database > `users` > Petrus's document > change the field `role` from `manager` to `ceo`
+(status stays `approved`). Log out and log in again.
+The first time the CEO opens the app, a branch called **THE MINUM'S Main** is created automatically.
+It receives all your current stock counts, orders and staff, so nothing is lost.
+
+## 3. Add branches
+CEO > **Branches** tab > **New branch**. Fill in the name, address, hours and the map pin
+(latitude/longitude: open Google Maps, long-press the shop, copy the two numbers).
+Every menu item starts with 10 in the new branch; change it under **Menu** (the bar at the bottom shows which branch you are viewing).
+
+## 4. Managers and staff
+* Branches tab > top-right person icon > enter the e-mail of someone who already signed up >
+  choose **Branch manager** or **Staff** and the branch.
+* Staff can also sign up themselves and pick their branch; their branch manager approves them.
+* A branch manager sees only their own branch (orders, stock, staff, messages). Only the CEO edits menu items and prices.
+
+## 5. Table QR codes (scan at the table, app opens)
+1. Install Firebase tools: `npm install -g firebase-tools`, then `firebase login`.
+2. In the project folder run `firebase deploy --only hosting`. This publishes the `hosting/` landing page at
+   `https://the-minum-s.web.app`. (If your site address is different, change `kWebBase` in `lib/seed.dart`
+   and the host in `android/app/src/main/AndroidManifest.xml`.)
+3. In the app: Branches > edit a branch > **Table QR codes**. Print each code and put it on the table.
+4. A customer scans with the phone camera. The page opens THE MINUM'S app on that outlet's menu in Dine-in mode with the table already set.
+   Until the app is on the Play Store, set `INSTALL_URL` in `hosting/index.html` to where people can download it.
+
+Optional, so the link opens the app **without** the landing page: put your app's SHA-256 fingerprint
+(Android Studio > Gradle > app > Tasks > android > signingReport) into `hosting/.well-known/assetlinks.json`
+and deploy hosting again.
+
+## 6. Map
+The outlet picker uses OpenStreetMap tiles (free, no key). Phones need internet to see the map.
+
+---
+
+# V2.1 - Online payments (ToyyibPay)
+Follow `PAYMENTS_GUIDE.md` step by step. After the guide, `firebase deploy --only functions,hosting,firestore:rules`
+also publishes the updated rules (a customer can no longer cancel an order that is already paid).
+To hide the FPX / card buttons until you are ready, set `kOnlinePaymentsEnabled = false` in `lib/seed.dart`.
