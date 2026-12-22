@@ -11,7 +11,11 @@
 /// Anything inside an app can be extracted by a determined person, so ALWAYS restrict the key to
 /// your Android app in Google Cloud (guide, Part 3) and keep the project on the free tier.
 const String kGeminiApiKey =
+<<<<<<< HEAD
     String.fromEnvironment('GEMINI_API_KEY', defaultValue: 'PASTE_YOUR_AI_STUDIO_KEY_HERE');
+=======
+    String.fromEnvironment('GEMINI_API_KEY', defaultValue: 'AIzaSyBbQ5K3N2YV2vK5qXK4IcGn9-eQPOYwjSg');// there is an AI limit respond per day (10)
+>>>>>>> origin/main
 
 /// Model name. If it stops working (Google retires models), choose another Flash / Flash-Lite
 /// name in AI Studio and change it here, or run with --dart-define=GEMINI_MODEL=name.
