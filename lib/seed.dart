@@ -23,7 +23,7 @@ const List<String> kCategories = [
 const int kStartingStock = 10;
 
 /// Shown at the bottom of the Account page.
-const String kAppVersion = '2.0.0';
+const String kAppVersion = '2.1.1';
 
 const String kServicesInfo =
     'Services: pickup and dine-in. Payment is made at the counter (cash or QR). '
@@ -254,6 +254,21 @@ List<OptionGroup> _iceCup() => [
         OptionChoice('Large', 0.70),
       ]),
     ];
+
+/// Payment labels saved on an order. Online ones are paid through ToyyibPay (FPX / card).
+const String kPayCash = 'Cash at counter';
+const String kPayQr = 'QR at counter';
+const String kPayFpx = 'FPX online banking';
+const String kPayCard = 'Credit / debit card';
+bool isOnlinePayment(String p) => p == kPayFpx || p == kPayCard;
+
+/// TEST MODE: FPX / card show a pretend payment page inside the app (no gateway, no money, no
+/// Firebase Blaze plan). Set to false when you connect ToyyibPay for real. Also set
+/// meta/settings.demoPayments to false (or delete it) in Firestore.
+const bool kDemoPayments = true;
+
+/// Set to false to hide the FPX / card buttons (for example before the payment setup is finished).
+const bool kOnlinePaymentsEnabled = true;
 
 /// Web address used inside the table QR codes. Must match your Firebase Hosting site
 /// (Firebase console > Hosting). Default for project id the-minum-s.
