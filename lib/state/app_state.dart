@@ -832,6 +832,8 @@ class AppState extends ChangeNotifier {
     }
 
     final discount = cartDiscount;
+    final before = <String, int>{};
+    orderDiag = null;
     final orderRef = _db.collection('orders').doc();
     final counterRef = _db.collection('meta').doc('counters');
     final now = DateTime.now();
@@ -850,6 +852,7 @@ class AppState extends ChangeNotifier {
             throw _OrderProblem('${itemById(e.key)?.name ?? 'An item'} is no longer available');
           }
           final stock = (data['stock'] as num?)?.toInt() ?? 0;
+          before[e.key] = stock;
           if (stock < e.value) {
             throw _OrderProblem(stock <= 0
                 ? '${data['name']} just sold out'
@@ -896,6 +899,7 @@ class AppState extends ChangeNotifier {
         return next;
       }).timeout(const Duration(seconds: 15));
 
+      await _verifyStock(need, before);
       cart.clear();
       final order = Order(
         id: orderRef.id,
@@ -923,6 +927,41 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('Order failed: $e');
       return (order: null, error: 'Could not place the order. Please try again.');
+    }
+  }
+
+  /// Message set when the database stock does not match what the order should have produced.
+  String? orderDiag;
+
+  /// The Firebase project this app is talking to (must match the one open in the console).
+  String get projectId {
+    try {
+      return _db.app.options.projectId;
+    } catch (_) {
+      return '-';
+    }
+  }
+
+  /// Reads the ordered items back from the server and checks the stock really went down.
+  Future<void> _verifyStock(Map<String, int> need, Map<String, int> before) async {
+    try {
+      for (final e in need.entries) {
+        final d = await _db
+            .collection('menu')
+            .doc(e.key)
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 6));
+        final now = (d.data()?['stock'] as num?)?.toInt();
+        final want = (before[e.key] ?? 0) - e.value;
+        debugPrint('Stock check ${e.key}: before=${before[e.key]} ordered=${e.value} '
+            'database=$now project=$projectId');
+        if (now != want) {
+          orderDiag = 'Stock check: ${itemById(e.key)?.name ?? e.key} should be $want '
+              'but the database says $now (project $projectId).';
+        }
+      }
+    } catch (e) {
+      debugPrint('Stock check skipped: $e');
     }
   }
 

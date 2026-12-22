@@ -22,7 +22,7 @@ const List<String> kCategories = [
 const int kDefaultStock = 10;
 
 /// Shown at the bottom of the Account page.
-const String kAppVersion = '1.9.0';
+const String kAppVersion = '1.10.1';
 
 const String kServicesInfo =
     'Services: pickup and dine-in. Payment is made at the counter (cash or QR). '
